@@ -1,0 +1,9 @@
+*
+!/.gitignore
+!/*.mjs
+!/*.ps1
+!/*.md
+!/LICENSE
+!/cover.jpg
+!/ogas-groups.json
+!/release-metadata.json

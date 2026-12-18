@@ -1,0 +1,12 @@
+{
+  "name": "Victoria 3 Local Economy",
+  "id": "vic3_local_economy",
+  "version": "0.13.2",
+  "supported_game_version": "1.15.*",
+  "short_description": "Single player local market snapshots",
+  "tags": [],
+  "relationships": [],
+  "game_custom_data": {
+    "multiplayer_synchronized": true
+  }
+}

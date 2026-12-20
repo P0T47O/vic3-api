@@ -1,6 +1,6 @@
 import {buildForeign} from './build-foreign.mjs'
 import fs from 'node:fs'
-export function policy({commands,widgets,loc,eq,integer,num,flag,and,sgui,rx,act,acted,grid,region,pick}){
+export function policy({commands,widgets,loc,eq,integer,num,flag,and,sgui,rx,act,once,acted,grid,region,pick}){
   const valid=x=>'IsValid('+x+')'
   const toggle='Goods.ToggleTaxation(GetPlayer)'
   const levels=['None','Low','High','Max']
@@ -54,7 +54,7 @@ export function policy({commands,widgets,loc,eq,integer,num,flag,and,sgui,rx,act
     }`)))
   widgets.push(act('improve',action+'.ExecuteAction',and(target,'Not('+action+'.IsActivePact)')),
     act('stop_improving',action+'.ExecuteAction',and(target,action+'.IsActivePact')))
-  buildForeign({widgets,peer,sgui,rx,and,eq,num,flag,act,loc,integer})
+  buildForeign({widgets,peer,sgui,rx,and,eq,num,flag,act,once,loc,integer})
   const matchIndex=(text,n=12)=>Array.from({length:n},(_,i)=>i).reduceRight((x,i)=>'Select_int32('+eq(text,'label_'+i)+','+integer(i)+','+x+')',integer(-1))
   const groupIndex='PdxGuiWidget.GetIndexInDataModel'
   const method='Building.AccessProductionMethod(ProductionMethodGroup.Self).GetNameNoFormatting'

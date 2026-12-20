@@ -25,11 +25,11 @@ function groupRows(rows,n){
   check(sorted.length===n&&sorted.every(([op,pos,,count],i)=>op==='methods'&&+pos===i&&+count===n),'游戏与目录中的生产方式组不一致')
   return sorted
 }
-export async function runPolicy(op,[a,b,c,d],{data,resolve,get,read,act,once}){
+export async function runPolicy(op,[a,b,c,d,...extra],{data,resolve,get,read,act,once}){
   if(['seek','treaties','draft'].includes(op))return runTreaty(op,[a,b,c,d],{read,get,resolve,data})
   if(foreignOps.includes(op)){
-    check(c==null&&d==null,'多余外交参数')
-    return foreignCommand(op,[a,b],{read,get,resolve,act})
+    check((c==null||['embargo','rivalry','interact'].includes(op))&&d==null&&extra.every(x=>x==null),'多余外交参数')
+    return foreignCommand(op,[a,b,c],{read,get,resolve,act,once})
   }
   if(op==='diplomacy')return foreignStatus(await read(op),true)
   if(op==='proposals'||op==='proposal'){

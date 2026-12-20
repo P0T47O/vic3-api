@@ -42,6 +42,39 @@ export function domains(game,load,out){
     }
   }
   for(const [k,name] of names)if(/^STATE_[A-Z_]+$/.test(k))data.state[k]={name}
+  const prestige={}
+  for(const file of files('common/prestige_goods','.txt')){
+    for(const [,id,body] of load(file).replace(/#[^\n]*/g,'').matchAll(/^(prestige_good_\w+)\s*=\s*\{([\s\S]*?)^\}/gm)){
+      const baseGood=body.match(/\bbase_good\s*=\s*(\w+)/)?.[1]
+      const bonus=body.match(/\bprestige_bonus\s*=\s*([+-]?[\d.]+)/)?.[1]
+      prestige[id]={id,name:label(id),baseGood,baseName:baseGood&&label(baseGood),prestigeBonus:bonus==null?null:+bonus}
+    }
+  }
+  const monopoly=files('common/defines','.txt').map(f=>load(f).match(/^\s*COMPANY_MONOPOLY_COOLDOWN_MONTHS\s*=\s*(\d+)/m)?.[1]).find(Boolean)
+  data.charter={}
+  for(const file of files('common/company_charter_types','.txt')){
+    for(const [,key,body] of load(file).replace(/#[^\n]*/g,'').matchAll(/^(\w+)_charter\s*=\s*\{([\s\S]*?)^\}/gm)){
+      const cd=body.match(/\bcooldown\s*=\s*\{([^}]*)\}/)?.[1]
+      const months=cd?12*Number(cd.match(/years\s*=\s*(\d+)/)?.[1]??0)+Number(cd.match(/months\s*=\s*(\d+)/)?.[1]??0):null
+      data.charter[key]={name:label(key+'_charter'),cooldownMonths:key==='monopoly'&&monopoly?+monopoly:months}
+    }
+  }
+  data.company={}
+  for(const file of files('common/company_types','.txt')){
+    const source=load(file).replace(/#[^\n]*/g,'')
+    for(const [,id,body] of source.matchAll(/^(company_\w+)\s*=\s*\{([\s\S]*?)^\}/gm)){
+      const buildings=body.match(/\bbuilding_types\s*=\s*\{([^}]*)\}/)?.[1].match(/\bbuilding_\w+/g)??[]
+      const block=k=>body.match(new RegExp('\\b'+k+'\\s*=\\s*\\{([^}]*)\\}'))?.[1]??''
+      const potentialBuildings=block('extension_building_types').match(/\bbuilding_\w+/g)??[]
+      const preferredHeadquarters=(block('preferred_headquarters').match(/\bSTATE_\w+/g)??[]).map(id=>({id,name:label(id)}))
+      const prestigeGoods=(block('possible_prestige_goods').match(/\bprestige_good_\w+/g)??[]).map(id=>prestige[id]??{id,name:label(id)})
+      const prosperityEffects=[...block('prosperity_modifier').matchAll(/(\w+)\s*=\s*([^\s{}]+)/g)].map(([,key,v])=>({
+        key,name:label(key),value:Number.isFinite(+v)?+v:v
+      }))
+      data.company[id]={name:label(id),buildings,potentialBuildings,preferredHeadquarters,prestigeGoods,prosperityEffects}
+    }
+  }
+  if(!Object.keys(data.company).length)throw Error('未能索引公司类型')
   for(const type of ['institution','decree']){
     const ids=new Set()
     for(const file of files('common/'+type+'s','.txt')){

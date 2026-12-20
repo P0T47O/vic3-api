@@ -1,5 +1,7 @@
 import fs from 'node:fs'
 import {packet} from './wire-format.mjs'
+import {propertyOps,runProperty} from './property.mjs'
+import {companyOps,runCompany} from './companies.mjs'
 import {policyOps,runPolicy} from './policy.mjs'
 const data=JSON.parse(fs.readFileSync(new URL('./domains.json',import.meta.url)))
 import {playOps,plays} from './plays.mjs'
@@ -14,7 +16,7 @@ import {petitions} from './event-trace.mjs'
 import {attachTooltips} from './event-tooltip.mjs'
 import {reserveLevel} from './treasury.mjs'
 let events
-export const supported=[...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','budget','tax','wage','options','select']
+export const supported=[...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','budget','tax','wage','options','select']
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const plain=s=>s.replace(/\x15(?:!|[^\s\x15]+\s?)/g,'').trim()
 const lawByName=(name,group)=>{
@@ -137,6 +139,8 @@ export async function runOps(op,args,exchange){
     check(result!=='deploy_blocked','游戏当前不允许将所选军团派往该前线，未发出派遣命令')
     check(result==='once','未收到唯一执行回执，请先复核，勿重复操作')
   }
+  if(propertyOps.includes(op))return runProperty(op,args,{read,once,resolve})
+  if(companyOps.includes(op))return runCompany(op,args,{read,act,once,data})
   if(overseasOps.includes(op))return overseas(op,args,{read,get,act,once})
   if(op==='standDown')return standDown(args,{read,once})
   if(drillOps.includes(op))return drill(op,args,{read,once})

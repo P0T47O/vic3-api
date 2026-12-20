@@ -24,6 +24,10 @@ export function inheritReason(execute,why){
   return (op,...args)=>op==='options'||splitWhy(args).why?execute(op,...args):execute(op,...args,'--why',why)
 }
 const titles={
+  interact:'外交互动',
+  embargo:'禁运',rivalry:'宿敌关系',expelDiplomats:'驱逐外交官',
+  createCompany:'成立公司',removeCompany:'解散公司',charter:'调整公司授权',
+  incorporate:'整合州',privatize:'私有化许可',nationalize:'国有化一级',
   expand:'扩建',downsize:'缩减',top:'优先建设',bottom:'延后建设',drop:'取消建设',work:'政府施工',
   research:'研究',enqueue:'加入科研队列',dequeue:'移出科研队列',enact:'推动立法',withdraw:'撤回法案',
   tax:'调整税率',wage:'调整工资',consumption:'消费税',tariff:'关税',subsidy:'贸易补贴',subsidize:'建筑补贴',
@@ -37,6 +41,13 @@ const titles={
   mobilize:'动员',demobilize:'复员',recruit:'扩编',supply:'补给船投入',ship:'造舰',choose:'事件选择',select:'事件选择'
 }
 export function isDecision(op,args=[]){
+  if(op==='charter')return !!args[['investment','trade'].includes(args[2])?3:4]
+  if(op==='interact')return !!args[2]
+  if(['embargo','rivalry'].includes(op))return !!args[2]
+  if(op==='expelDiplomats')return !!args[1]
+  if(['createCompany','removeCompany'].includes(op))return !!args[1]
+  if(op==='privatize')return ['on','off'].includes(args[2])
+  if(op==='nationalize')return !!args[2]
   if(!Object.hasOwn(titles,op))return false
   if(['work','peace','standDown','petition','cabinet','draft'].includes(op)&&!args[0])return false
   if(op==='peace'&&!args[1])return false
@@ -56,12 +67,17 @@ export function describe(item){
     return '事件「'+(title||args[0]||item.event||'未记录')+'」'+(choice!=null?' 选择 '+choice:'')+(label?'「'+label+'」':'')
   }
   const words=args.filter(x=>x!=null&&!(typeof x==='string'&&/^[a-f0-9]{16}$/.test(x)))
-  if(['expand','downsize','subsidize','switch'].includes(op)&&words.length>1)words[1]=local('building',words[1])
+  if(['expand','downsize','subsidize','switch','privatize','nationalize'].includes(op)&&words.length>1)words[1]=local('building',words[1])
   if(['research','enqueue','dequeue'].includes(op)&&words.length)words[0]=local('tech',words[0])
+  if(['createCompany','removeCompany','charter'].includes(op)&&words.length)words[0]=local('company',words[0])
+  if(op==='charter'&&words.length>=3){
+    words[1]=words[1]==='grant'?'授予':'撤销'
+    words[2]=local('charter',words[2])
+  }
   if(['enact','withdraw'].includes(op)&&words.length)words[0]=local('law',words[0])
   if(op==='decree'&&words.length>1)words[1]=local('decree',words[1])
   if(op==='institution'&&words.length)words[0]=local('institution',words[0])
-  if(['decree','subsidize','provision','consumption'].includes(op)&&['on','off'].includes(words.at(-1)))
+  if(['decree','subsidize','provision','consumption','privatize','embargo','rivalry'].includes(op)&&['on','off'].includes(words.at(-1)))
     words[words.length-1]=words.at(-1)==='on'?'启用':'关闭'
   return [titles[op]??op,...words].join(' ')
 }

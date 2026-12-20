@@ -4,7 +4,8 @@ import {cleanText} from './event-tooltip.mjs'
 import {numeric} from './diplomacy.mjs'
 
 export const terms=[5,10,15,25,50,99]
-export const clauses=['alliance','defensive_pact','support_independence','guarantee_independence','foreign_investment_rights','military_access','transit_rights']
+export const clauses=['alliance','defensive_pact','support_independence','guarantee_independence','foreign_investment_rights','military_access','transit_rights',
+  'join_power_bloc','host_power_bloc_embassy','offer_embassy','military_assistance']
 export const mutual=id=>clauses.slice(0,2).includes(id)
 const check=(ok,msg='条约数据不完整，停止操作')=>{if(!ok)throw Error(msg)}
 const bit=v=>{check(v==='0'||v==='1');return v==='1'}
@@ -52,6 +53,12 @@ function detail(rows,peer,key){
   if(end<0||/VLE\w*;|VLE-FLUSH/.test(parts[1].slice(0,end)))return
   return cleanText(parts[1].slice(0,end))||undefined
 }
+// The red X in a native trigger list negates a requirement. It does not
+// describe the country's current identity.
+export function blockedReason(raw){
+  if(!raw)return null
+  return [...new Set(raw.split('\n').map(line=>line.replace(/^(\s*)[X✗✘]\s*/, '$1未满足条件：')))].join('\n')||null
+}
 export function parseDraft(rows,peer){
   const [left,right,date,days,cost,score,yes,maybe,valid,owe,ask,call,threat,offers,demands,both]=one(rows,'draft',16)
   check(left===COUNTRY&&right===peer&&peer!==COUNTRY&&date,'条约双方或日期不符')
@@ -60,33 +67,64 @@ export function parseDraft(rows,peer){
     owe:bit(owe),ask:bit(ask),call:bit(call),threat:bit(threat),
     offers:nat(offers),demands:nat(demands),mutual:nat(both)}
   const selected=[]
-  for(const group of ['MutualAgreements','Demands']){
+  if(list(rows,'draft_leaders').length){
+    const [actor,target,us,them]=one(rows,'draft_leaders',4)
+    check(actor===COUNTRY&&target===peer,'国家集团身份与草案双方不符')
+    d.blocLeaders={[actor]:bit(us),[target]:bit(them)}
+  }
+  for(const group of ['MutualAgreements','Demands','Offers']){
     for(const [from,to,code] of list(rows,'selected_'+group)){
       const id=clauses[nat(code)-1]
-      if(id&&mutual(id)===(group==='MutualAgreements'))selected.push([id,from,to])
+      selected.push([id,from,to,group])
     }
   }
   const count=d.offers+d.demands+d.mutual
-  if(count===1&&selected.length===1){
-    const [id,from,to]=selected[0]
-    check(clauses.includes(id)&&from=== (mutual(id)?COUNTRY:peer)&&to===(mutual(id)?peer:COUNTRY)&&
-      (mutual(id)?d.mutual===1:d.demands===1),'条款方向不符')
-    d.selected={id,from,to}
-  }
-  if(count&&!d.selected)d.warning='仅支持单项白名单草案，请在原版面板检查其他条款'
+  const complete=selected.length===count&&selected.every(([id])=>id)&&
+    new Set(selected.map(([id,,,group])=>group+':'+id)).size===count
+  if(complete){
+    for(const [group,n] of [['Offers',d.offers],['Demands',d.demands],['MutualAgreements',d.mutual]])
+      check(selected.filter(x=>x[3]===group).length===n,'条款方向计数不符')
+    d.articles=selected.map(([id,from,to,group])=>{
+      const ours=group!=='Demands'
+      check(mutual(id)===(group==='MutualAgreements')&&from===(ours?COUNTRY:peer)&&to===(ours?peer:COUNTRY),'条款方向不符')
+      return {key:(group==='Offers'?'offer_':'')+id,id,from,to}
+    }).sort((a,b)=>a.key.localeCompare(b.key))
+    if(count===1){
+      const {id,from,to}=d.articles[0]
+      d.selected={id,from,to}
+    }
+  }else d.warning='条款未知、重复或回执不完整，已禁止编辑和发送'
+  const editable=complete&&!d.owe&&!d.ask&&!d.call&&!d.threat
+  const canAdd=(key,can)=>bit(can)&&editable&&!d.articles.some(x=>x.key===key)
   d.available=clauses.flatMap(id=>list(rows,'option_'+id).map(([target,can])=>{
     check(target===peer)
-    return {id,canAdd:count===0&&bit(can)}
+    return {id,canAdd:canAdd(id,can)}
   }))
     .sort((a,b)=>a.id.localeCompare(b.id))
   check(new Set(d.available.map(x=>x.id)).size===d.available.length)
-  d.blocked=clauses.filter(id=>list(rows,'blocked_'+id).length).map(id=>({id,reason:[...new Set(detail(rows,peer,id)?.split('\n'))].join('\n')||null}))
+  d.availableOffers=clauses.filter(id=>!mutual(id)).flatMap(id=>list(rows,'option_offer_'+id).map(([target,can])=>{
+    check(target===peer)
+    return {id,canAdd:canAdd('offer_'+id,can)}
+  }))
+  check(new Set(d.availableOffers.map(x=>x.id)).size===d.availableOffers.length)
+  d.blockedOffers=clauses.filter(id=>list(rows,'blocked_offer_'+id).length).map(id=>({id,reason:blockedReason(detail(rows,peer,'offer_'+id))}))
+  d.blocked=clauses.filter(id=>list(rows,'blocked_'+id).length).map(id=>({id,reason:blockedReason(detail(rows,peer,id))}))
+  if(d.blocLeaders)for(const [group,from,to] of [[d.blocked,peer,COUNTRY],[d.blockedOffers,COUNTRY,peer]]){
+    for(const entry of group){
+      if(!['join_power_bloc','host_power_bloc_embassy'].includes(entry.id))continue
+      const reasons=(entry.reason??'').split('\n').filter(line=>line&&!line.includes('是国家集团领袖'))
+      if(d.blocLeaders[from])reasons.push(from+' 是国家集团领袖，不能作为此条款的来源国')
+      if(!d.blocLeaders[to])reasons.push(to+' 不是国家集团领袖，不能作为此条款的目标国')
+      entry.reason=reasons.join('\n')||null
+    }
+  }
   for(const k of ['positive','negative','limits'])d[k]=detail(rows,peer,k)
-  if(d.selected&&!d.owe&&!d.ask&&!d.call&&!d.threat)
+  if(count>1&&editable)d.warning='多条款草案可编辑，暂不支持正式发送'
+  if(count&&editable)
     d.stamp=createHash('sha256').update(JSON.stringify([COUNTRY,d])).digest('hex').slice(0,16)
   return d
 }
-const names=['同盟','防御条约','支持独立','保障独立','外国投资权','军事通行权','过境权']
+const names=['同盟','防御条约','支持独立','保障独立','外国投资权','军事通行权','过境权','加入国家集团','接纳国家集团使馆','提供使馆','军事援助']
 async function seek([key,limit='5',offset='0',extra],read,countries){
   const kind=clauses[names.indexOf(key)]??key
   check(clauses.includes(kind)&&/^(?:[1-9]|1\d|20)$/.test(limit)&&/^\d{1,5}$/.test(offset)&&extra==null,
@@ -131,8 +169,9 @@ async function seek([key,limit='5',offset='0',extra],read,countries){
 export async function runTreaty(op,args,{read,resolve,get,data}){
   if(op==='seek')return seek(args,read,data.country)
   if(op==='treaties')return treaties(await read('treaties'))
-  const [mode,target,value,...extra]=args
-  check(['open','close','status','add','term','remove','send'].includes(mode)&&extra.every(x=>x==null),'用法 draft open|close|status|add|term|remove|send 国家 [条款、年数或签名]')
+  const [mode,target,value,extra,...rest]=args
+  check(['open','close','status','add','offer','term','remove','send'].includes(mode)&&rest.every(x=>x==null)&&
+    (extra==null||['add','offer','remove'].includes(mode)),'用法 draft open|close|status|add|offer|term|remove|send 国家 [条款、年数或签名] [追加签名或移除键]')
   const {id:peer}=resolve('country',target)
   check(/^[A-Z][A-Z0-9]{2}$/.test(peer)&&peer!==COUNTRY,'请选择其他国家')
   const inspect=async()=>parseDraft(await read('draft',{peer}),peer)
@@ -151,6 +190,9 @@ export async function runTreaty(op,args,{read,resolve,get,data}){
     return inspect()
   }
   const before=await inspect()
+  const keys=before.articles?.map(x=>x.key)
+  const matches=(after,expected)=>after.date===before.date&&after.articles&&!after.owe&&!after.ask&&!after.call&&!after.threat&&
+    JSON.stringify(after.articles.map(x=>x.key).sort())===JSON.stringify([...expected].sort())
   if(mode==='close'){
     check(value==null&&!before.offers&&!before.demands&&!before.mutual&&!before.owe&&!before.ask&&!before.call&&!before.threat,'仅关闭无附加条件的空白草案，请先核实并移除条款')
     check((await get('peer',{peer}))[0]===peer,'外交目标不符')
@@ -159,33 +201,38 @@ export async function runTreaty(op,args,{read,resolve,get,data}){
     check(one(rows,'draft_check',2)[0]===peer&&!list(rows,'draft_busy').length,'未确认面板关闭，请核实状态')
     return {peer,closed:true}
   }
-  if(mode==='add'){
-    check(clauses.includes(value)&&before.available.some(x=>x.id===value&&x.canAdd),'该条款当前不可添加')
-    check(!before.offers&&!before.demands&&!before.mutual,'只允许向空白草案添加一项')
-    await pulse('draft_add',{kind:value})
+  if(mode==='add'||mode==='offer'){
+    const offer=mode==='offer'
+    check(clauses.includes(value)&&(offer?before.availableOffers:before.available).some(x=>x.id===value&&x.canAdd),'该方向的条款当前不可添加')
+    check(keys.length?before.stamp&&extra===before.stamp:extra==null,'追加条款须提供当前草案签名，请重新查看')
+    const kind=offer?'offer_'+value:value
+    await pulse('draft_add',{kind,...keys.length?{index:'edit'}:{}})
     const after=await inspect()
-    check(after.selected?.id===value,'未确认目标条款，请核实草案，勿重试')
+    check(matches(after,[...keys,kind])&&after.bindingDays===before.bindingDays,'未确认完整条款或方向，请核实草案，勿重试')
     return after
   }
   if(mode==='term'){
-    check(terms.map(String).includes(String(value))&&before.stamp,'仅支持单条款草案，年数 5、10、15、25、50、99')
+    check(terms.map(String).includes(String(value))&&before.stamp,'需要可编辑的非空草案，年数 5、10、15、25、50、99')
     const days=Number(value)*365
     if(before.bindingDays===days)return {...before,changed:false}
     await pulse('draft_term',{count:String(days)})
     const after=await inspect()
-    check(after.bindingDays===days&&after.selected?.id===before.selected.id,'约束期变更未核实，请检查草案')
+    check(after.bindingDays===days&&matches(after,keys),'约束期或条款方向未核实，请检查草案')
     return {...after,changed:true}
   }
   check(before.stamp&&before.stamp===value,'签名已过期或草案含额外条件，请重新查看')
-  const kind=before.selected.id
   if(mode==='remove'){
-    await pulse('draft_remove',{kind})
+    const kind=extra??(keys.length===1?keys[0]:null)
+    check(keys.includes(kind),'请指定 articles 中要移除的完整 key')
+    await pulse('draft_remove',{kind,...keys.length>1?{index:'edit'}:{}})
     const after=await inspect()
-    check(!after.offers&&!after.demands&&!after.mutual,'未确认撤销条款，请检查面板')
+    check(matches(after,keys.filter(x=>x!==kind)),'未确认撤销条款，请检查面板')
     return after
   }
+  check(keys.length===1,'多条款草案暂不支持发送')
+  const kind=keys[0]
   check(before.canSend,'原版发送按钮不可用')
   check(terms.some(x=>x*365===before.bindingDays),'未知约束期，未发送')
   await pulse('draft_send',{kind,count:String(before.bindingDays)})
-  return {peer,kind,status:'attempted',confirmed:false,warning:'仅确认触发发送，须核实游戏通知与生效条约，勿重复提交'}
+  return {peer,kind:before.selected.id,selected:before.selected,status:'attempted',confirmed:false,warning:'仅确认触发发送，须核实游戏通知与生效条约，勿重复提交'}
 }

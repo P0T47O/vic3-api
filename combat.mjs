@@ -2,7 +2,8 @@ import {cleanText} from './event-tooltip.mjs'
 import {numeric} from './diplomacy.mjs'
 import {COUNTRY} from './country.mjs'
 import {negotiate} from './peace.mjs'
-export const combatOps=['peace','seas','missions','patrol','recall','theater','warScore','battles','fronts','orders','order','deploy']
+import {projection} from './foreign.mjs'
+export const combatOps=['peace','seas','seaReady','missions','fleetStatus','patrolCheck','patrol','recall','clearFleetSelection','theater','warScore','battles','fronts','orders','order','deploy']
 function guard(ok,msg='战场回执不完整，请检查面板或模组版本'){if(!ok)throw Error(msg)}
 const rows=(all,k)=>all.filter(x=>x[0]===k).map(x=>x.slice(1))
 const unique=(xs,msg)=>{guard(xs.length===1,msg);return xs[0]}
@@ -13,6 +14,16 @@ function head(all,k,n){
 }
 const bit=v=>{guard(v==='0'||v==='1');return v==='1'}
 const number=v=>{guard(v!=null&&v!=='');return numeric(v)}
+export function seaRoute(all,region){
+  guard(head(all,'sea_probe',1)[0]===COUNTRY,'海区回执国家错误')
+  const routes=['movement','marker','panel'].filter(route=>{
+    const matches=rows(all,'sea_'+route)
+    guard(matches.length<=1&&matches.every(r=>r.length===1&&cleanText(r[0])===region),'海区重复或回读不符')
+    return matches.length===1
+  })
+  guard(all.length===routes.length+1,'海区回执异常')
+  return {region,ready:!!routes.length,route:routes[0]??null,...routes.length?{}:{warning:'未找到海区标记或面板，未发出海军任务。请用 seaReady 复查'}}
+}
 export function theater(all){
   const [nw,na,nf]=head(all,'theater',3).map(number)
   const wars=rows(all,'conflict').map(([attacker,defender,title,live,ended,support,attackerSupport,defenderSupport])=>({
@@ -73,8 +84,15 @@ export async function combat(op,[a,b,c,...rest],{read,act,once}){
     const items=(await seas()).filter(x=>!a||x.name.includes(a)||x.key.includes(a))
     return {total:items.length,items}
   }
+  const locate=async input=>{
+    const areas=await seas()
+    const area=unique(areas.filter(x=>x.name===input||x.key===input),'海区不存在或重名，先查 seas')
+    guard(areas.filter(x=>x.name===area.name).length===1,'无法唯一定位海区')
+    return seaRoute(await read('sea_target',{region:area.name}),area.name)
+  }
+  if(op==='seaReady')return locate(a)
   const state=await inspect()
-  if(['missions','patrol','recall'].includes(op)){
+  if(['missions','fleetStatus','patrolCheck','patrol','recall','clearFleetSelection'].includes(op)){
     const fleet=unique(state.fleets.filter(f=>f.id===a||f.name===a),'请用 theater 中的唯一舰队 ID 或名称')
     const chosen=fleet.id
     const inspectFleet=async()=>{
@@ -91,8 +109,29 @@ export async function combat(op,[a,b,c,...rest],{read,act,once}){
       guard(regions.length===(current?number(current[2]):0))
       return {id,options,current:current?cleanText(current[1]):null,regions,canRecall:bit(cancel)}
     }
+    const clearSelection=async()=>{
+      await act('fleet_unselect',{chosen})
+      const restored=await inspect()
+      guard(restored.fleets.some(x=>x.id===chosen)&&![...restored.armies,...restored.fleets].some(x=>x.selected),
+        '舰队选择未确认恢复，请查 theater，勿重复操作')
+    }
+    if(op==='clearFleetSelection'){
+      guard(a===chosen&&b==null&&c==null,'仅接受一个舰队 ID')
+      guard(![...state.armies,...state.fleets].some(x=>x.selected&&x!==fleet),'已有其他编队被选中')
+      if(!fleet.selected)return {chosen,attempted:false,selected:false}
+      guard(!(await inspectFleet()).current,'舰队有任务，保留选择')
+      await clearSelection()
+      return {chosen,attempted:true,selected:false}
+    }
     const before=await inspectFleet()
     if(op==='missions')return before
+    if(op==='fleetStatus'){
+      guard(b==null&&c==null,'用法 fleetStatus 舰队ID或名称')
+      const power=unique(projection(await read('projection')).filter(x=>x.id===chosen),'舰队投射回执不匹配')
+      guard(power.name===fleet.name&&(!power.onMission||before.current)&&(!power.generating||power.onMission),'舰队状态不一致，请重新查询')
+      const phase=power.generating?'generating':fleet.moving?'moving':before.current?'onMission':'noMission'
+      return {fleet,mission:before,projection:power,phase}
+    }
     if(op==='recall'){
       guard(before.canRecall&&before.current&&before.current===b,'请指定当前可撤销的任务名称')
       await once('recall',{chosen,kind:b})
@@ -101,19 +140,48 @@ export async function combat(op,[a,b,c,...rest],{read,act,once}){
     }
     const kind=c??'投射力量'
     guard(!before.current&&before.options.filter(x=>x===kind).length===1,'舰队已有任务或无法匹配任务，先查 missions')
-    const areas=await seas()
-    const area=unique(areas.filter(x=>x.name===b||x.key===b),'海区不存在或重名，先查 seas')
-    guard(areas.filter(x=>x.name===area.name).length===1,'无法唯一定位海区')
-    guard(head(await read('sea_target',{region:area.key}),'target_'+area.key,1)[0]===COUNTRY)
-    guard(head(await read('sea_check'),'sea_check',1)[0]===area.name,'海区回读不符')
+    const area=await locate(b)
+    guard(area.ready,area.warning)
     guard(![...state.armies,...state.fleets].some(x=>x.selected&&x!==fleet),'已有其他编队被选中')
     if(!fleet.selected)await act('fleet_select',{chosen})
-    const fresh=await inspect()
-    const choice=unique([...fresh.armies,...fresh.fleets].filter(f=>f.selected),'未确认单支舰队选中')
-    guard(fresh.fleets.includes(choice)&&choice.id===chosen)
-    await once('patrol',{chosen,kind,region:area.name})
+    // acted only acknowledges the GUI handler. Poll only while the panel is
+    // opening and nothing is selected. A conflicting selection is terminal.
+    const verifySelection=async(limit=1)=>{
+      for(let i=1;i<=limit;i++){
+        const fresh=await inspect()
+        const selected=[...fresh.armies,...fresh.fleets].filter(f=>f.selected)
+        if(selected.length===1&&fresh.fleets.includes(selected[0])&&selected[0].id===chosen)return i
+        if(selected.length||i===limit){
+          const error=Error('未确认单支舰队选中，未下达任务')
+          error.details={chosen,selectionReads:i,selected:selected.map(f=>f.id),attempted:false}
+          throw error
+        }
+      }
+    }
+    const selectionReads=await verifySelection(fleet.selected?1:3)
+    // While changing map modes the normal marker may disappear before the
+    // movement marker is mounted. Only repeat the read, never the order.
+    const probe=async()=>seaRoute(await read('sea_target',{region:area.region}),area.region)
+    let live
+    try{
+      live=await probe()
+      if(!live.ready)live=await probe()
+      guard(live.ready,live.warning)
+      if(op==='patrolCheck'){
+        if(fleet.selected)await verifySelection()
+        return {chosen,kind,region:area.region,initialRoute:area.route,route:live.route,selectionReads,
+          ready:true,attempted:false,selection:fleet.selected?'preserved':'restored'}
+      }
+    }finally{
+      if(!fleet.selected&&(op==='patrolCheck'||!live?.ready)){
+        await verifySelection()
+        await clearSelection()
+      }
+    }
+    await verifySelection()
+    await once('patrol',{chosen,kind,region:area.region,index:live.route})
     const after=await inspectFleet()
-    return {attempted:true,confirmed:after.current===kind&&after.regions.length===1&&after.regions[0]===area.name,requested:area.name,after}
+    return {attempted:true,confirmed:after.current===kind&&after.regions.length===1&&after.regions[0]===area.region,requested:area.region,initialRoute:area.route,route:live.route,selectionReads,after}
   }
   const army=s=>unique(s.armies.filter(x=>x.id===a||x.name===a),'请用 theater 中的唯一陆军 ID 或名称')
   if(op==='orders'||op==='order'){

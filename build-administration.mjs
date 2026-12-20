@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import {buildPlays} from './build-plays.mjs'
 import {buildOverseas} from './build-overseas.mjs'
 import {buildCombat} from './build-combat.mjs'
+import {buildCompanies} from './build-companies.mjs'
 
 export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,sgui,rx,act,acted,once,command,region,pick,load,mod}){
   const catalog=JSON.parse(fs.readFileSync(new URL('./domains.json',import.meta.url)))
@@ -20,6 +21,7 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
   buildPlays({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,pick,integer})
   buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
   buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
+  buildCompanies({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,loc})
   const country=keys=>keys.map(k=>'THIS.GetCountry.'+k)
   const journals='AccessPlayer.AccessActiveJournalEntries',buttons='JournalEntry.GetScriptedButtons'
   const petition="EqualTo_string(JournalEntry.GetName,Localize('je_government_petition'))"
@@ -159,10 +161,11 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
         const action='ReformGovernment.'+(add?'Stage':'Unstage')+type+'('+type+'.AccessSelf)'
         const eligible=!add?'TimeKeeper.IsPaused':party?'Party.CanJoinGovernment':and('Not(InterestGroup.IsInsurrectionary)','Not(InterestGroup.IsMarginal)')
         counts['v_'+op]=size(model)
-        const selected=party?'EqualTo_int32(Add_int32('+pos+','+integer(1)+'),'+pick('index',16)+')':eq('InterestGroup.GetNameNoFormatting','chosen')
+        const selected=party?and('EqualTo_int32(Add_int32('+pos+','+integer(1)+'),'+pick('index',16)+')',
+          eq('Party.GetNameNoFormatting','chosen')):eq('InterestGroup.GetNameNoFormatting','chosen')
         panelStates.push(list('cabinet',model,rx('cabinet',open,row(op,
-          party?[]:["SCOPE.gsInterestGroup('bloc').GetNameNoFormatting"],{
-            ...party?{}:{bloc:'InterestGroup.MakeScope'},v_pos:num(pos),v_ok:flag(eligible)}))))
+          party?["SCOPE.GetFlagName('party_name')"]:["SCOPE.gsInterestGroup('bloc').GetNameNoFormatting"],{
+            ...party?{party_name:'MakeScopeFlag(Party.GetNameNoFormatting)'}:{bloc:'InterestGroup.MakeScope'},v_pos:num(pos),v_ok:flag(eligible)}))))
         panelStates.push(list(op,model,rx(op,and(open,selected,eligible),acted,action)))
       }
     }
@@ -196,7 +199,7 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
       part('eligible',{},canRecruit),
       ...extra
     ].join('\n'))
-    const cap=key==='army'?'\n'+rx('formations',null,row('army_conscript_cap',[formation+'GetNameNoFormatting',F+'GetMaxConscripts'],unitScope)):''
+    const cap=key==='army'?'\n'+rx('formations',null,row('army_conscript_cap',[formation+'GetNameNoFormatting'],{...unitScope,v_max:num(F+'GetMaxConscripts')})):''
     widgets.push(list('formations',model,rx('formations',null,info)+cap+'\n'+details))
   }
   for(const method of ['Mobilize','Demobilize']){

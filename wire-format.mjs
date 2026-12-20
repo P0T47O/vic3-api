@@ -12,11 +12,17 @@ export const channels={
 export const parameters={actor:'BEL',kind:'building_steel_mill',region:'瓦隆尼亚',tech:'railways',law:'law_free_trade',group:'lawgroup_trade_policy',token:'r0',index:'1',count:'0',event_id:'vle_sample.1',chosen:'__none__',
   goods:'烈酒',peer:'FRA',...Object.fromEntries(Array.from({length:12},(_,i)=>['label_'+i,'__none_'+i+'__']))}
 export const operations=[
+  'fleet_unselect',
+  'nationalize_quote','quote_open','quote_all','quote_close',
+  'power_bloc','interaction_send',
+  'projection','embargo_on','embargo_off','rivalry_on','rivalry_off','expel_diplomats',
+  'companies','companies_open','company_candidates','company_filter','charters','charter_toggle','company_create','company_remove',
+  'incorporation','incorporate','ownership','privatize_on','privatize_off','nationalize',
   'colonial_scan','colonial_clear','colonial','overseas','colonies','colony_toggle','colonize','conquer','landing_open','landing','landing_army','landing_fleet','landing_start','landing_close','invasions',
   'standDown','stand_demobilize','stand_recall','peace','peace_goal','peace_accept','peace_reject','peace_white','peace_send','peace_surrender',
   'readiness','leaders','assign','unassign','provision','unitType','priority','raise',
   'casus','playStart','play','goals_open','goals','goals_type','addGoal','primary','sway_check','sway_open','sways','sways_type','sway',
-  'seas','sea_target','sea_check','fleet_select','missions','patrol','recall','theater','warScore','battles','orders','order_set','war_open','fronts','army_select','pin_front','deploy',
+  'seas','sea_target','fleet_select','missions','patrol','recall','theater','warScore','battles','orders','order_set','war_open','fronts','army_select','pin_front','deploy',
   'seek','treaties','draft_check','draft_open','draft_close','draft','draft_add','draft_term','draft_remove','draft_send',
   'influence','countries','subjects','country','interests','actions','damage','stop_damaging',
   'diplomacy','proposals','proposal_accept','proposal_decline',

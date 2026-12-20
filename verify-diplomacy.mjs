@@ -24,6 +24,11 @@ await check('countries',async()=>{
   assert.equal(profile.gdp,peer.gdp)
 })
 await check('subjects',async()=>out.subjects=(await run('subjects')).total)
+await check('powerBloc',async()=>{
+  const {country,bloc}=await run('powerBloc')
+  assert.equal(country,COUNTRY)
+  out.powerBloc=bloc?{leader:bloc.leader,members:bloc.members.length,principles:bloc.principles.length}:null
+})
 let sample=[]
 for(const id of clauses)await check(id,async()=>{
   const {candidates,total,checked}=await run('seek',id,'4')
@@ -66,7 +71,7 @@ await check('final',async()=>{
   const stop=await run('resolve')
   assert.equal(stop.events.length,0)
   out.pendingTurn=stop.pendingTurn
-  // The seven scans can evict a previous snapshot from the game's bounded logs.
+  // Repeated scans can evict a previous snapshot from the game's bounded logs.
   // Only export a new one at rest. Never infer a finished turn from a manual export.
   try{query('turn')}catch(e){
     if(e.code!=='NO_SNAPSHOT'||stop.pendingTurn)throw e

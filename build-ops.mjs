@@ -15,7 +15,10 @@ export function extend(commands,widgets,load,mod,amendments=[]){
   const num=v=>'MakeScopeValue(IntToFixedPoint('+v+'))'
   const flag=v=>num("Select_int32("+v+",'(int32)1','(int32)0')")
   const eq=(x,k)=>'EqualTo_string('+x+','+loc(k)+')'
+  const receivers=new Set()
   const sgui=(name,fields=[],scopes={},valid='',flush=true,before='')=>{
+    if(receivers.has(name))throw Error('重复的游戏脚本名 vle_ops_'+name)
+    receivers.add(name)
     const keys=Object.keys(scopes)
     const text=[...fields,...keys.filter(k=>k.startsWith('v_')).map(k=>"SCOPE.GetValue('"+k+"')|"+(k.startsWith('v_raw')?5:['v_in','v_out','v_volume','v_gain'].includes(k)?2:0))].map(x=>'['+x+']').join(';')
     commands.push(`vle_ops_${name} = {
@@ -88,7 +91,83 @@ export function extend(commands,widgets,load,mod,amendments=[]){
   const region=eq('State.GetNameNoFormatting','region')
   const toggle=site+'.ToggleSubsidies',funded=site+'.IsSubsidized'
   const ownedSite=and(region,eq(site+'.GetBuildingType.GetKey','kind'))
+  const integrate='State.IncorporateState',sell=site+'.TogglePrivatization'
+  const selling=site+'.CanBePrivatized',buy=site+".NationalizeBuildingLevels('(int32)1')"
+  const eligible=and(ownedSite,'Not('+site+'.GetBuildingType.HasCountryMonopoly)')
+  const owners=site+'.GetBuildingOwnerships'
+  // Quotes belong to the visible selection. The popup does not expose a
+  // unique state/building key, so it must never authorize a write.
+  const popup='gui/popups.gui',popupSource=load(popup),popupHook='name = "nationalize_building_window"'
+  if(popupSource.split(popupHook).length!==2)throw Error('未找到唯一国有化窗口')
+  const windowScope='NationalizeBuildingWindow.'
+  widgets.push(rx('nationalize_quote',null,sgui('quote_probe',['THIS.GetCountry.GetTagName'])))
+  const quote=rx('nationalize_quote',null,sgui('nationalize_quote',['TimeKeeper.GetCurrentDate.GetString'],{
+    v_levels:num(windowScope+'GetNumLevelsToNationalize'),v_pay:flag(windowScope+'WillGiveCompensation'),
+    v_rawTotal:'MakeScopeValue('+windowScope+'GetCompensationTotal)',v_ok:flag(windowScope+'NationalizeBuildingGroupsIsValid')
+  }))
+  const quoteTexts=['GetDamagedRelationsListDesc','GetPopRadicalizationListDesc'].map((method,i)=>{
+    const block="MakeScopeFlag(Concatenate('vleBegin',Concatenate("+windowScope+method+",'vleEnd')))"
+    const log=`debug_log = "VLEQ;[Localize('vle_token')];[THIS.GetCountry.GetTagName];${i};[SCOPE.GetFlagName('quote_text')];[Localize('vle_token')];END"`
+    return rx('nationalize_quote',null,sgui('quote_text_'+i,['THIS.GetCountry.GetTagName'],{quote_text:block},'',false,log))
+  })
+  const quoteRow=(model,body)=>`dynamicgridbox = {
+    size = { 1 1 }
+    alpha = 0
+    datamodel = "[${windowScope+model}]"
+    item = { widget = { size = { 1 1 }
+      ${body}
+    } }
+  }`
+  const typeKey='NationalizeBuildingTypeGroup.GetBuildingType.GetKey'
+  const scopeMatch=and(eq(typeKey,'kind'),"EqualTo_int32(GetDataModelSize(NationalizeBuildingWindow.GetBuildingTypeGroups),'(int32)1')",latch.replace('.Execute(','.IsValid('))
+  const typeRows=quoteRow('GetBuildingTypeGroups',[
+    rx('nationalize_quote',null,sgui('quote_kind',["SCOPE.GetFlagName('building_key')"],{building_key:'MakeScopeFlag('+typeKey+')'},'',false)),
+    rx('quote_all',and(scopeMatch,windowScope+'HasNationalizableGroup'),latch,windowScope+'SetNationalizeToAll'),
+    rx('quote_close',scopeMatch,latch,'PopupManager.HideNationalizeBuildingWindow')
+  ].join('\n'))
+  const groupRows=quoteRow('GetBuildingGroups',rx('nationalize_quote',null,sgui('quote_group',
+    ["SCOPE.GetFlagName('owner_name')"],{owner_name:'MakeScopeFlag(NationalizeBuildingGroup.GetName)',
+      v_index:num('PdxGuiWidget.GetIndexInDataModel'),
+      quote_detail:"MakeScopeFlag(Concatenate('vleBegin',Concatenate(NationalizeBuildingGroup.GetSelectedLevelsDesc,'vleEnd')))"
+    },'',false,`debug_log = "VLEQ;[Localize('vle_token')];[THIS.GetCountry.GetTagName];group[SCOPE.GetValue('v_index')|0];[SCOPE.GetFlagName('quote_detail')];[Localize('vle_token')];END"`)))
+  mod(popup,popupSource.replace(popupHook,()=>[popupHook,quote,...quoteTexts,typeRows,groupRows].join('\n')))
+  // Localize only the static button label. The full tooltip assumes a
+  // Building context which the hidden container does not provide.
+  const description="MakeScopeFlag(Concatenate('vleBegin',Concatenate(Concatenate(Localize('BUILDING_NATIONALIZE'),GetDesc("+buy+")),'vleEnd')))"
+  const token='['+loc('token')+']'
+  const detail=`debug_log = "VLEO;${token};[THIS.GetCountry.GetTagName];[SCOPE.GetFlagName('description')];${token};END"`
+  widgets.push(rx('incorporation',null,sgui('incorporation_total',[],{v_count:num('GetDataModelSize(AccessPlayer.AccessStates)')})))
+  const holder='BuildingOwnership.'
+  const ownerRows=['public','private'].map(type=>{
+    const gov=type==='public'
+    const country=holder+(gov?'GetOwnerCountry':'GetOwnerBuilding.GetState.GetOwner')
+    return rx('ownership',and(ownedSite,gov?holder+'IsCountryOwned':'Not('+holder+'IsCountryOwned)'),
+      sgui('owner_'+type,[S+'GetNameNoFormatting',B+'GetBuildingType.GetKey',"SCOPE.sCountry('holder').GetTagName"],
+        {region:'State.MakeScope',site:site+'.MakeScope',holder:country+'.MakeScope',
+          v_index:num('PdxGuiWidget.GetIndexInDataModel'),v_levels:num(holder+'GetLevel')},'',false))
+  })
   grid('AccessPlayer.AccessStates',
+    rx('incorporation',null,sgui('incorporation',[S+'GetNameNoFormatting',S+'GetBureaucracyCost|2',S+'GetIncorporationProgress|5'],
+      {region:'State.MakeScope',v_done:flag('State.IsIncorporated'),v_busy:flag('State.IsIncorporating'),v_can:flag('IsValid('+integrate+')')},'',false)),
+    rx('incorporation','State.IsIncorporating',sgui('incorporation_time',[S+'GetNameNoFormatting',S+'GetIncorporationTimeLeft'],{region:'State.MakeScope'},'',false)),
+    once('incorporate',integrate,and(region,'State.IsUnincorporated','Not(State.IsIncorporating)')),
+    rx('ownership',and(region,'Not('+eq(site+'.GetBuildingType.GetKey','kind')+')'),sgui('ownership_missing',[S+'GetNameNoFormatting'],{region:'State.MakeScope'})),
+    rx('ownership',ownedSite,sgui('ownership',[S+'GetNameNoFormatting',B+'GetBuildingType.GetKey',B+'GetExpansionLevel','TimeKeeper.GetCurrentDate.GetString'],
+      {region:'State.MakeScope',site:site+'.MakeScope',v_sale:flag(selling),v_toggle:flag(and(eligible,'IsValid('+sell+')')),
+        v_buy:flag('IsValid('+buy+')'),v_count:num('GetDataModelSize('+owners+')')})),
+    rx('ownership',and(ownedSite,'IsValid('+buy+')'),sgui('ownership_desc',['THIS.GetCountry.GetTagName'],{description},'',false,detail)),
+    rx('quote_open',and(ownedSite,'IsValid('+buy+')',latch.replace('.Execute(','.IsValid(')),latch,
+      'PopupManager.ShowNationalizeBuildingWindow('+site+'.Self)'),
+    `dynamicgridbox = {
+      size = { 1 1 }
+      datamodel = "[DataModelFirst(${owners},Select_int32(${and(command('ownership'),ownedSite)},'(int32)256','(int32)0'))]"
+      item = { widget = { size = { 1 1 }
+        ${ownerRows.join('\n')}
+      } }
+    }`,
+    once('privatize_on',sell,and(eligible,'Not('+selling+')')),
+    once('privatize_off',sell,and(eligible,selling)),
+    once('nationalize',buy,and(ownedSite,'Not('+selling+')')),
     rx('states',null,sgui('states',['GetNameNoFormatting','GetPopulationSize','GetNumJobseekers','GetNumUnemployedWorkingAdults','GetInfrastructureBalance','GetNumFreeArableLand','CalcTaxCapacity','CalcTaxCapacityUsage','CalcTaxCapacityBalance','GetTaxCollectionMult','GetUncollectedTaxAmount','GetTaxWasteAmount'].map(k=>S+k),{region:'State.MakeScope'},'',false)),
     rx('site',region,sgui('site',[S+'GetNameNoFormatting',B+'GetExpansionLevel',B+'GetNoOfEmployed',B+'GetEmployeeCap',B+'GetBalance'],{region:'State.MakeScope',site:site+'.MakeScope',v_can:flag('IsValid('+build+')'),v_shrink:flag('IsValid('+site+'.Downsize)')})),
     rx('subsidize',region,sgui('subsidize',[S+'GetNameNoFormatting',B+'GetBuildingType.GetKey',B+'GetExpansionLevel'],
@@ -159,7 +238,7 @@ export function extend(commands,widgets,load,mod,amendments=[]){
   census({widgets,rx,sgui,flag,num,integer,and,command,region,loc,latch,eq})
   buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,command,loc,latch,once})
   buildDiplomacy({widgets,rx,sgui,flag,num,integer,and,command,once,eq,pick,loc,load,mod})
-  const pm=policy({commands,widgets,loc,eq,integer,num,flag,and,sgui,rx,act,acted,grid,region,pick})
+  const pm=policy({commands,widgets,loc,eq,integer,num,flag,and,sgui,rx,act,once,acted,grid,region,pick})
   const menu='gui/switch_production_method_menu.gui'
   const source=load(menu)
   if(source){

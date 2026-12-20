@@ -28,7 +28,7 @@ export function buildPlays({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sg
         once('primary',promote,and(match,selected,eq('WarGoal.GetHolder.GetTagName','actor'))),match)))
     }
   }
-  widgets.push(rx('play',null,sgui('play',['THIS.GetCountry.GetTagName'])),
+  widgets.push(rx('play',null,sgui('play_header',['THIS.GetCountry.GetTagName'])),
     list('play',model,[rx('play',match,make('incident',D+'GetDiplomaticPlayType.GetName',counts)),...details].join('\n')),
     list('goals_open',model,rx('goals_open',and(match,can),'InformationPanelBar.OpenAddWarGoalPanel(DiplomaticPlay.Self,GetPlayer.Self)',acted)),
     list('sway_check',model,rx('sway_check',and(match,ready),sgui('sway_check',[],{v_ok:flag(sway)}))),

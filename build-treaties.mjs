@@ -104,7 +104,10 @@ export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,
   const send=d+'SendProposal'
   const selected=['Offers','Demands','MutualAgreements'].map(k=>d+'GetSelected'+k)
   const empty=selected.map(model=>'IsDataModelEmpty('+model+')')
+  const leadership=country=>flag(and(country+'.IsInPowerBloc',country+'.GetPowerBloc.IsLeader('+country+'.Self)'))
   const body=[rx('draft_check',null,sgui('draft_busy',['THIS.GetCountry.GetTagName'])),
+    rx('draft',focus,sgui('draft_leaders',[tag('left'),tag('right')],{
+      left:l+'.MakeScope',right:r+'.MakeScope',v_left:leadership(l),v_right:leadership(r)},'',false)),
     rx('draft',focus,sgui('draft',[tag('left'),tag('right'),'TimeKeeper.GetCurrentDate.GetString'],{
       left:l+'.MakeScope',right:r+'.MakeScope',v_days:num(d+'GetBindingDays'),v_rawCost:'MakeScopeValue('+d+'GetCost('+L+'))',
       v_score:num(d+'GetAcceptance('+R+')'),v_yes:flag(d+'WillAIAccept('+R+')'),v_maybe:flag(d+'WillAIMaybeAccept('+R+')'),
@@ -124,28 +127,31 @@ export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,
     const matchDays=and(requested,'EqualTo_int32(TreatyDraft.GetBindingDays,'+integer(days)+')')
     sameDays=sameDays?'Or('+sameDays+','+matchDays+')':matchDays
   }
-  for(const pair of [false,true]){
-    const src=pair?L:R,dst=pair?R:L,group=pair?'MutualAgreements':'Demands'
+  for(const [index,group] of ['Offers','Demands','MutualAgreements'].entries()){
+    const pair=index===2,ours=index!==1,prefix=index===0?'offer_':''
+    const src=ours?L:R,dst=ours?R:L
     const args='ArticleType.Self,'+src+','+dst
     const available=and(d+'CanIncludeArticleType('+args+')','ArticleType.IsAvailable('+src+','+dst+')',
       'Not(ArticleType.RequiresAnyInput)','Not('+d+'HasSelectedArticle(ArticleType.Self,'+src+'))')
-    const exact=and(empty[0],empty[pair?1:2],"EqualTo_int32(GetDataModelSize("+selected[pair?2:1]+"),'(int32)1')")
+    const exact=and(...empty.filter((_,i)=>i!==index),"EqualTo_int32(GetDataModelSize("+selected[index]+"),'(int32)1')")
     const unavailable=[]
     const parts={draft:[],draft_add:[],draft_send:[],draft_remove:[]}
     for(const id of clauses.filter(x=>mutual(x)===pair)){
-      const isType="HasType('"+id+"')",chosen=eq("'"+id+"'",'kind')
+      const key=prefix+id
+      const isType="HasType('"+id+"')",chosen=eq("'"+key+"'",'kind')
       const potential=and(focus,'ArticleType.'+isType)
-      const match=and(focus,exact,'ArticleDraft.GetArticleType.'+isType,
-        eq('ArticleDraft.GetFirstOrSource.GetTagName',pair?'actor':'peer'),
-        eq('ArticleDraft.GetSecondOrTarget.GetTagName',pair?'peer':'actor'))
+      const match=and(focus,'ArticleDraft.GetArticleType.'+isType,
+        eq('ArticleDraft.GetFirstOrSource.GetTagName',ours?'actor':'peer'),
+        eq('ArticleDraft.GetSecondOrTarget.GetTagName',ours?'peer':'actor'))
       const token='['+loc('token')+']'
       const reason="MakeScopeFlag(Concatenate('vleBegin',Concatenate(Concatenate(ArticleType.GetIsAvailableDesc("+src+","+dst+"),TreatyDraft.GetCanIncludeArticleTypeDesc("+args+")),'vleEnd')))"
-      const log=`debug_log = "VLEDRAFT;${token};[THIS.GetCountry.GetTagName];[${loc('peer')}];${id};[SCOPE.GetFlagName('why')];${token};END"`
-      unavailable.push(rx('draft',potential,sgui('blocked_'+id,[loc('peer')],{why:reason},'',false,log)))
-      parts.draft.push(rx('draft',potential,sgui('option_'+id,[loc('peer')],{v_can:flag(available)},'',false)))
-      parts.draft_add.push(rx('draft_add',and(potential,chosen,available,...empty,free),latch,d+'AddArticle('+args+')'))
-      parts.draft_remove.push(rx('draft_remove',and(match,chosen,'ArticleDraft.CanBeModified',free),latch,d+'RemoveArticle(ArticleDraft.Self)'))
-      parts.draft_send.push(once('draft_send',send,and(match,chosen,sameDays,...plain)))
+      const log=`debug_log = "VLEDRAFT;${token};[THIS.GetCountry.GetTagName];[${loc('peer')}];${key};[SCOPE.GetFlagName('why')];${token};END"`
+      unavailable.push(rx('draft',potential,sgui('blocked_'+key,[loc('peer')],{why:reason},'',false,log)))
+      parts.draft.push(rx('draft',potential,sgui('option_'+key,[loc('peer')],{v_can:flag(available)},'',false)))
+      const edit=eq("'edit'",'index')
+      parts.draft_add.push(rx('draft_add',and(potential,chosen,available,'Or('+edit+','+and(...empty)+')',...plain,free),latch,d+'AddArticle('+args+')'))
+      parts.draft_remove.push(rx('draft_remove',and(match,'Or('+edit+','+exact+')',chosen,'ArticleDraft.CanBeModified',...plain,free),latch,d+'RemoveArticle(ArticleDraft.Self)'))
+      parts.draft_send.push(once('draft_send',send,and(match,exact,chosen,sameDays,...plain)))
     }
     body.push(grid('draft',d+'GetUnavailable'+group,unavailable.join('\n')))
     for(const [op,states] of Object.entries(parts))body.push(grid(op,d+(op==='draft'||op==='draft_add'?'GetPotential':'GetSelected')+group,states.join('\n')))

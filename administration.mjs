@@ -75,6 +75,7 @@ export async function runExtra(op,args,{read,get,act,once,resolve,data,check,int
         const list=complete(rowsOf(rows,'cabinet_'+k),counts[i],k)
         groups[k]=list.map(r=>({index:+r.at(-2)+1,...r.length===4?{name:plain(r[1])}:{},allowed:r.at(-1)==='1'}))
           .sort((x,y)=>x.index-y.index)
+        check(groups[k].every((x,j)=>x.index===j+1),'内阁候选序号不完整')
       }
       return {predictedLegitimacy:+legit,changed:changes==='1',newRuler:ruler==='1',canConfirm:ok==='1',...groups}
     }
@@ -99,12 +100,15 @@ export async function runExtra(op,args,{read,get,act,once,resolve,data,check,int
       if(before[opposite].some(x=>x.name===b))return {...before,warning:'已在目标预览列表，未重复操作。实际在朝情况请查 politics'}
       throw Error('当前草案无此独立集团，核对 cabinet status 的政党列表与 politics，未提交')
     }
-    const target=party?one(before[a].filter(x=>x.index===int(b,16))):named(before[a],b)
+    check(typeof b==='string'&&b.trim(),'请指定成员名称或政党编号')
+    const target=party&&/^\d+$/.test(b)?one(before[a].filter(x=>x.index===int(b,16))):named(before[a],b)
+    if(party)check(target.name&&target.index<=16&&before[a].filter(x=>x.name===target.name).length===1,'政党名称缺失、重复或超出前 16 项，请核对模组和草案')
     check(target.allowed,'该成员当前不可调整')
-    try{await act('cabinet_'+a,party?{index:String(target.index)}:{chosen:target.name})}
+    try{await act('cabinet_'+a,party?{index:String(target.index),chosen:target.name}:{chosen:target.name})}
     catch(e){throw Error('内阁草案变更结果未知，请查 cabinet status，勿重复提交。'+e.message)}
     const after=await preview(true)
-    check(after[a].length<before[a].length&&(party||!after[a].some(x=>x.name===b)),'内阁预览未确认，请核实 cabinet status')
+    check(after[a].length<before[a].length&&!after[a].some(x=>x.name===target.name),'内阁预览未确认，请核实 cabinet status')
+    if(party)check(after[a==='addParty'?'removeParty':'addParty'].some(x=>x.name===target.name),'未确认政党已转入目标列表，请核实 cabinet status')
     return after
   }
   async function formations(){

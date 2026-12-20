@@ -2,6 +2,173 @@
 
 在客户端目录执行。先按 [部署说明](DEPLOY.md) 设置国家标签和日志路径。执政时优先参考 [GOVERN.md](GOVERN.md)。
 
+## 0.19.0 公司详情与授权（待实局验收）
+
+需同步更新客户端和模组。以下示例省略 `node wire.mjs`。除 companyInfo 外，使用暂停的单人测试局，按本局可见的公司和目标替换示例。
+
+### 选择公司
+
+- `companyInfo company_kaiping_mining` 或 `companyInfo 开平矿务局` 从本机构建目录读取，不连接游戏。buildings 是基础产业，potentialBuildings 是定义允许扩展的产业，preferredHeadquarters 是偏好总部。prosperityEffects 保留原始修正键和数值。prestigeGoods 列出可能的威望商品、基础商品和原始 prestigeBonus。目录不判断当前资格、DLC 或存档条件。
+- `companyCandidates 开平矿务局` 和 `createCompany 开平矿务局` 的单项预览读取原版候选的当前产业、潜在产业与威望商品。能唯一匹配目录时附 catalog。effects.prosperity 是繁荣奖励，throughput 和 construction 分别是本国公司吞吐量和建造效率的原版显示文本。缺失文本返回 null。候选列表仍遵循面板筛选。
+- `company 开平矿务局` 查询已成立公司。headquarters 是实际总部州，buildings 的 levels 为持有等级，additional 表示额外产业。prosperous 和 producingPrestigeGoods 分别说明繁荣奖励与威望商品的当前状态。目录中的潜在商品和产业不一定已启用。
+
+### 查询和调整公司授权
+
+`charters 开平矿务局` 列出原版返回的授权类型、效果、权威费用、有效目标 active、潜在目标 potential 和各目标的 valid。free.used、total、remaining 为本国免费授权使用情况。cooldownMonths 来自构建时的原版规则，缺失时返回 null。实际可撤销时间以单项预览的 description 为准，能识别中文日期时另给 cooldownUntilText。目标列表可能受 DLC、国家、公司和存档状态限制。
+
+| 类型 | 单项预览示例 |
+|---|---|
+| 投资权 | `charter 开平矿务局 grant investment` |
+| 贸易权 | `charter 开平矿务局 revoke trade` |
+| 产业权 | `charter 开平矿务局 grant industry building_iron_mine` |
+| 垄断权 | `charter 开平矿务局 grant monopoly building_coal_mine` |
+| 殖民权 | `charter 开平矿务局 grant colonization 州区名` |
+
+用 grant 授予，revoke 撤销。建筑使用列表中完整的 building_ 键，殖民权使用原版州区名或本地 STATE_ 键。投资权和贸易权不传目标。先看实际效果、费用、冷却和限制。只有明确授权后才在同一条命令末尾追加本次 stamp。提交前重读并核对日期、公司、方向、目标、费用和有效授权集合。提交后独立查询公司及授权，只有有效集合恰好发生指定变化时返回 confirmed=true。授权可能需要多年才能撤销，不保证立即恢复。回执异常先查 charters，禁止盲目重复提交。
+
+## 0.18.0 合并更新（待实局验证）
+
+同步更新客户端和模组，以下命令均省略 `node wire.mjs`。使用单人暂停局。返回结果不明确时先查状态，不重复提交。
+
+### 公司筛选和搜索
+
+- `companyFilter` 读取原版公司面板的 7 个筛选开关和当前候选总数。未打开面板时会请求打开。可见范围键为 available、attainable、potential。历史公司键为 historical_only、non_historical_only。威望商品键为 with_prestige_goods、without_prestige_goods。搜索框和产业选择仍受原版面板控制。
+- `companyFilter available on` 请求选中可用筛选，`companyFilter available off` 请求取消。操作原版按钮前先读状态，已符合时返回 attempted=false。变更后核对请求的开关，同时返回 before 和新的 filters。原版可能联动其他开关，恢复时请对照原始完整状态。若原版不允许取消，核对当前选择并恢复原先所选项。
+- `companySearch building_coal_mine available` 在当前面板候选中按关联产业键搜索能成立的公司。也可用名称或类型 ID 片段，第二参数可选 all、available 或 blocked。`companySearch "*" blocked` 查看当前不可成立的候选。panelTotal 是面板候选总数，total 是搜索命中数。搜索不会改变面板筛选。
+- `company` 和 `companies` 增加 prosperous 和 producingPrestigeGoods，分别表示目前是否繁荣、是否生产威望商品。旧数据缺少标志时返回 null。
+
+### 外交和条约
+
+- `interact CHI redeem_obligation` 查看目标是否欠我方义务（owedToUs）。正式兑现会消耗义务，提交后核对该标志。关系变化不能单独证明已兑现。
+- `interact CHI fund_lobbies` 预览资助游说团，`interact CHI stop_fund_lobbies` 预览停止。先核对维护费和原版效果。上述三种操作只有追加本次有效 stamp 才会提交。
+- `draft status GBR` 返回 articles，每项含 key、id、from、to。单项保留 selected。第一项沿用原命令，追加时用 `draft add GBR military_access <stamp>` 或 `draft offer GBR foreign_investment_rights <stamp>`，以当次 canAdd 为准。`draft term GBR 10` 可调整组合草案期限。每步核对所有条款方向，使用最新签名。
+- `draft remove GBR <stamp> offer_foreign_investment_rights` 按 articles 中的完整 key 移除指定条款。多条款必须指定 key。canSend 反映原版按钮，API 仅允许单条款发送。未知、重复、带义务或海军威胁的草案不允许编辑。
+
+### 舰队与内阁
+
+- `fleetStatus 7` 按 ID 或唯一名称汇总 fleet、mission、projection。phase 为 generating、moving、onMission 或 noMission。撤销任务后仍可能 moving，实际投射看 projection.generating。
+- `cabinet open` 打开改组预览，`cabinet status` 查草案。addParty 和 removeParty 列出政党名称、序号、是否可操作。`cabinet addParty 自由党` 或 `cabinet removeParty 1` 只调整草案。替换为本局返回的名称或编号，限前 16 项，操作时同时核对名称和序号。已有草案勿重置，正式改组另需 cabinet confirm。
+
+## 0.17.4 移动编队与舰队选择
+
+- 客户端和模组需一起更新。theater 对移动编队保留 moving=true、travelDays 和 status=null，跳过原版短状态文本。静止编队继续返回本地化状态。missions 也会先读取 theater。
+- 召回成功只确认任务已撤销。舰队可能仍在移动或处于选中状态。先查 theater 和 missions，确认需要取消选择时用 `node wire.mjs clearFleetSelection 7`，把 7 换为当前舰队 ID。仅在目标为唯一选中编队且没有海军任务时取消选中并复查，不改变航程。已取消选中时返回 attempted=false。不会自动清除玩家的选择。
+
+## 舰队预检与国有化报价
+
+需要同步更新客户端与游戏模组。以下命令省略 `node wire.mjs` 前缀。先用 `probe` 核对国家和暂停状态。
+
+- `seaReady 黄海` 识别舰队移动标记 movement、普通标记 marker 和海区面板 panel。用 theater 获取当前舰队 ID，先查 missions 确认空闲及任务名称。
+- `patrolCheck 7 黄海` 和 `patrol 7 黄海` 均通过原版编队面板选中舰队。仅在新选中且尚无任何选中编队时最多读取三次 theater，发现冲突立即停止。选中后重新定位海区，若标记正在切换则补读一次。selectionReads 记录首次确认选中所需的读取次数，initialRoute 和 route 分别记录选择前后的标记。
+- patrolCheck 只验证选中和定位，不执行派遣。它可能改变可见面板，会保留原有选择或尝试恢复本次新增的选择并核对。ready 不保证原版允许派遣。patrol 会独立重查并尝试下达任务一次。海区丢失时只尝试取消本次新选中的空闲舰队。实际任务另查 missions，到站情况另查 projection。
+- `nationalize 京畿 tooling_workshop` 预览默认一级命令。descriptionSource 为 buildingCommand 时，说明取自原版按钮名称及指定建筑命令，并附上目标。费用仍须独立查询。
+- `nationalizeQuote 京畿 tooling_workshop` 在没有原有国有化窗口时请求打开该建筑的原版窗口，读取默认选择。默认未选中等级时只在窗口内预选全部可用等级，selection 为 allEligible。检查 levels、compensationTotal、groups 中的原版分组说明、relations 和 radicalization。多级总额不能当作一级费用。客户端在正常返回前关闭自己打开的窗口并复查持股。此命令不会确认国有化，也不返回写入校验码。查询中途不要操作窗口。
+- 无参数 `nationalizeQuote` 仅检查现有窗口，未打开时返回 open=false。若读到其他建筑、多个类型或日期变化，客户端停止操作，不会主动关闭无法核实的窗口。窗口回执不提供州名，requested 仅记录请求目标。复测时请保留 VLEQ 与 quote_kind、quote_group 回执。
+
+## 0.17.1 实局验收修订
+
+需要重新构建并同步加载新版客户端和模组。新增对原版 map_markers.gui、sea_region_panel.gui 和 popups.gui 的界面扩展。请检查同名模组冲突。不要在旧客户端仍连接游戏时替换正在使用的目录。
+
+- 海区标记和国有化窗口查询已在 0.17.2 更新，参见上节。窗口选择不会传给一级国有化命令。关闭窗口后重新预览，勿沿用旧校验码。
+- 有效外交操作的原版命令提示为空时，descriptionSource 为 effects 表示 commandDesc 使用游戏效果说明。驱逐标记与关系回执分开核对。自治目标缺失时 incompleteEffects 为 true，不签发校验码。宗属关系不符时省略不适用的效果。
+- 草案中的 blocLeaders 记录双方实际领袖身份。原版提示的叉号表示条件未满足。加入集团和接纳国家集团使馆按 selected.from 和 selected.to 的方向检查身份。
+
+## 国家集团、附庸互动和条约方向（0.17.0，待实局验收）
+
+客户端和游戏模组须同步更新。在暂停的单人测试副本中先执行 `node wire.mjs probe` 核对当前国家。以下命令省略 `node wire.mjs` 前缀。示例国家需按存档替换。
+
+- `powerBloc` 查询本国，`powerBloc GBR` 查询英国。未加入时 bloc 为 null。已加入时返回集团名、类型 identity、领袖 leader、凝聚力 cohesion、授权数量 mandates、原则列表 principles 和成员 members。
+- `interact GBR join_power_bloc` 预览向英国提出加入国家集团的请求。核对目标、日期、关系方向 role、原版说明 commandDesc、效果 effects 与接受倾向 acceptanceNoObligation。role 指我方相对目标的宗属身份。只有原版允许、方向匹配并取得说明时才给出 stamp。
+- 明确决定后才执行 `interact GBR join_power_bloc <stamp>`，可附加 `--why "理由"`。提交前重新核对预览。对方需要批准时，attempted 只表示触发了操作，无法确认送达或生效。不要据此重复发起。查看原版通知，再用 powerBloc、subjects、actions 或相应游戏面板复查。
+
+| interact 的行动键 | 作用与验收方式 |
+|---|---|
+| `join_power_bloc` / `invite_to_power_bloc` | 申请加入目标领导的集团，或邀请对方加入我方集团。需对方批准。 |
+| `da_increase_autonomy_of_self` | 附庸向宗主请求提高自身自治度，需对方批准。 |
+| `da_increase_autonomy_of_subject` / `da_decrease_autonomy` | 宗主提高或降低附庸自治度。读回附庸类型变化才确认。若宗属关系消失或目标已无法定位，需另查实际结果。 |
+| `da_request_knowledge_sharing` / `da_subject_request_investment_rights` | 附庸向宗主请求知识共享或投资权，需对方批准。 |
+| `da_knowledge_sharing` / `da_overlord_grant_investment_rights` | 宗主向附庸提供知识共享或授予投资权。停止时在键名前加 `stop_`，例如 `interact GBR stop_da_knowledge_sharing`。核对持续协定状态。 |
+| `request_market_control` | 向当前市场控制国请求市场控制权，需对方批准。 |
+
+上述操作不加入 govern 或 batch。切档后重新预览。超时或回执异常时先核实状态。实局验收时请分别测试未入集团、集团成员和领袖，核对附庸类型及自由倾向，并使用副本检查提案通知与生效结果。
+
+### 条约提供方向
+
+`draft status GBR` 的 available 是双边条款和要求对方提供的条款，availableOffers 是我方可提供的定向条款，分别检查 canAdd、blocked 与 blockedOffers。先在空白草案上选择一个方向。
+
+- `draft add GBR foreign_investment_rights` 要求英国授予我方投资权。
+- `draft offer GBR foreign_investment_rights` 由我方授予英国投资权。
+- `draft offer GBR join_power_bloc` 中我方是加入方，英国是集团领袖。反向使用 `draft add` 时对方是加入方。
+
+确认 articles 的 from、to、费用、约束期与接受分。修改方向须先用最新校验码移除当前条款。发送与移除的校验码不能跨方向使用。不能叠加义务或海军威胁。
+
+## 地区参与度、舰队投射和单边外交行动
+
+同步更新客户端和模组。在暂停的单人测试存档中运行 `node wire.mjs probe` 确认国家。下表省略 `node wire.mjs` 前缀，地区名、舰队 ID 和国家代码按当前存档替换。
+
+| 命令 | 用途 |
+|---|---|
+| `interests` | 查本国利益列表中的战略区域。下条命令需要完整地区名。 |
+| `involvement 华北` | 查看当前参与度、目标、原版每周变化值 growth、下一等级门槛、来源说明和正在贡献的舰队。 |
+| `involvement 华北 2500` | 按指定门槛评估。additionalTarget 是目标值还需增加的数量，达到目标仍需要时间。 |
+| `projection` 或 `projection 7` | 查询全部或指定舰队的原版投射数值 power、任务状态 onMission、是否正产生参与度 generating 及覆盖地区 coverage。 |
+| `embargo FRA on` 或 `embargo FRA off` | 预览实施或解除禁运。 |
+| `rivalry FRA on` 或 `rivalry FRA off` | 预览设为宿敌或结束宿敌关系。 |
+| `expelDiplomats FRA` | 预览一次驱逐外交官。检查原版效果，可能降低关系并影响其他外交行动。 |
+
+### 如何判断参与度
+
+0.17.4 的 KOR 黄海实测中，华北 current 从 1876-12-01 的 975.05408 升至 1877-01-01 的 1146.39028，跨过 1000。1877-03-01 撤回前 current 为 1426.96798，target 为 3123.68。查询 2500 时 additionalTarget 为 0，但当前值仍差 1073.03202。要判断行动资格，还须查询原版行动条件。
+
+同日东北亚的 contribution 为 1399.805，net 为 1699.805。原版来源同时列出相邻华北的 300 点加成。两者差额与该项一致，单次样本无法确定全部因果。分析净影响时应使用 withFleet 减 withoutFleet，保留原版 contribution 字段。
+
+assessment 为 growing 时，目标值足够，当前值仍在增长。shortfall 表示仅靠当前目标无法达标。atRisk 表示当前达标但目标已低于门槛。reached 表示两者都达标。最高等级未指定目标时为 highest。具体行动还取决于双方利益重叠、关系、条约和其他原版条件。
+
+sources 保留原版来源说明，未读到时为 null。breakdown 只提取能唯一识别的简体中文汇总行，包括陆军、舰队、领土与宣称、地区 GDP 和外交来源。数值可能经原版取整，缺项不能视为零。目标不足时，可结合原版提示检查当地条约、前线军队和舰队任务。
+
+舰队任务已派出时仍可能没有产生参与度。用 `missions 7` 核对任务，抵达后用 `projection 7` 核对覆盖范围。withFleet 和 withoutFleet 是原版给出的有无该舰队时的地区目标值，net 是两者之差。supporting 仅列已执行投射且正在产生参与度的舰队。neededForGoal 为 true 表示单独移除该舰队会使目标低于指定门槛。多支舰队可能受上限影响，不要将净变化直接相加。查询不会派遣舰队或推进时间。
+
+### 如何提交外交操作
+
+先核对目标国家、日期、关系、维护费、commandDesc 和 effects。只有原版允许单边执行、状态需要改变且读到命令说明时才提供 stamp。决定执行后，在原命令末尾追加返回的 16 位校验码，例如 `embargo FRA on <stamp>`。允许附加 `--why "理由"`。同国同日切档后请重新预览。
+
+提交前重新查询。禁运和宿敌核对本国发起的持续状态，驱逐核对原版 has_diplomats_expelled 标记。超时或回执不符时，省略校验码复查，勿重复提交。这些操作不加入批处理或自动执政。实局验收请使用测试副本，逐项核对原版提示、外交面板和回执。
+
+## 公司管理
+
+先同步更新客户端与模组。在单人测试存档中暂停，执行 `node wire.mjs probe` 核对国家。下表以开平矿务局为例，实际使用时按本局返回的公司类型替换。查询候选和成立预览可能打开公司面板，请保留面板并避免同时调整筛选或操作公司。
+
+| 命令（前加 `node wire.mjs`） | 返回内容或操作 |
+|---|---|
+| `list company 开平` | 在构建时生成的公司类型目录中按名称或 ID 搜索，不代表当前国家可以成立。 |
+| `companies` | 列出本国公司。name 是当前名称，type 是原版类型名，id 在能唯一匹配本地类型目录时提供。 |
+| `company company_kaiping_mining` | 查询一家本国公司。也接受唯一类型名或当前公司名。返回繁荣度 prosperity、目标 targetProsperity、变化 prosperityChange、原版生产率文本 productivity、利润 profit，以及各关联产业及其持有等级 buildings。 |
+| `companyCandidates` | 查询公司面板当前筛选范围内的候选与关联产业。scope 为 filtered。若缺少目标，请核对搜索词、产业、历史公司和可用性筛选。 |
+| `companyCandidates 开平矿务局` | 按类型名或类型 ID 查看候选的 canCreate 和可读到的原版条件说明 description。 |
+| `createCompany 开平矿务局` | 预览成立公司，核对日期、类型、条件与影响。 |
+| `removeCompany 开平矿务局` | 预览解散本国公司，支持使用改名后的唯一名称。 |
+
+只有原版允许操作且读到说明时，预览才提供 stamp。明确决定后，在原命令末尾追加返回的 16 位校验码，例如 `createCompany 开平矿务局 <stamp>` 或 `removeCompany 开平矿务局 <stamp>`。提交时会重新预览，执行后按公司类型核对本国名单是否仅新增或移除目标公司。可附加 `--why "理由"`。自动执政和批处理不会提交公司操作。
+
+若回执缺失或结果未确认，请先执行 `companies` 复查，勿重复提交。切档后重新预览。公司面板与其他修改 `gui/companies_panel.gui` 的模组可能冲突。实局验收时先核对已成立与候选名单、产业等级、繁荣度和原版提示，再在测试副本中验证成立和解散。公司改名尚无写入接口。
+
+## 州整合和建筑所有权（0.14.0，待实局验收）
+
+客户端和模组须同时更新。在暂停的单人测试存档中先执行 `node wire.mjs probe` 核实国家。下面的州和建筑仅用于展示参数，请按当前存档替换。写操作可附加 `--why "理由"`，不会加入自动执政或批处理。
+
+| 命令（前加 `node wire.mjs`） | 用途 |
+|---|---|
+| `incorporation [州名或ID]` | 省略州时列出本国各州。返回行政力成本 bureaucracyCost、原版进度 progress、剩余时间 timeLeft、已整合 incorporated、整合中 incorporating 和能否开始 canIncorporate。 |
+| `incorporate 州名` | 开始整合。已整合或正在整合时返回 changed=false。读回整合中或已完成才确认。 |
+| `ownership flanders logging_camp` | 查询已建建筑的总等级、持有人、政府持有等级和私有化许可。owners 中 government 区分政府和私人，私人 country 取持有建筑所在州的所属国。governmentLevels 仅统计本国政府。 |
+| `privatize flanders logging_camp [status或on或off]` | 省略或 status 只查询。on 开放出售，off 停止出售。切换许可不能证明已经成交，也不会收回已售等级。 |
+| `nationalize flanders logging_camp` | 只预览国有化一级。核对日期、所有权、原版 description 和校验码 stamp。 |
+| `nationalize flanders logging_camp <stamp>` | 用预览中的校验码确认一次。重新查询后调用原版一级命令，建筑总等级不变且本国政府持有量恰好增加一级才确认。 |
+
+国有化可能产生财政和外交后果。当前不指定出售方、补偿方式或多级数量。请先关闭私有化许可。说明缺失、原版禁用或没有可收购等级时不提供校验码。说明未明确费用或后果时，先在原版窗口核对，勿猜测。校验码只核对当前回执，同国同日切档后请重新预览。操作超时或回执不完整时先用只读命令复查，勿重复提交。
+
+实局验收时，先对照州面板和建筑所有权面板核实数据。在测试副本中分别验证一次开始整合、打开再关闭私有化、国有化一级，对照持有人、国库和游戏通知。整合开始不代表已经完成。
+
 ## 立法妥协与修正案
 
 - 事件选项、批量事件详情与 `eventInfo` 会展开可识别的修正案。原生悬停摘要保留 `amendmentChanges`，未对齐时看 `possibleAmendmentChanges`。仅由提示文字匹配的 `tooltipAmendments` 是候选，不能把同名变体相加。脚本冷却和超时参数不直接解释为效果持续时间。
@@ -137,7 +304,7 @@ node wire.mjs chronicle 7 18560303
 
 ## 外交查询与回归验收
 
-- 暂停的单人副本中，设置 VIC3_COUNTRY 后运行 `node verify-diplomacy.mjs`。只读国家目录、附庸、七种初筛及分页，最后核实日期、暂停状态和收件箱。失败项集中返回，进程退出码非零。
+- 暂停的单人副本中，设置 VIC3_COUNTRY 后运行 `node verify-diplomacy.mjs`。只读国家目录、附庸、国家集团、11 种条款初筛及分页，最后核实日期、暂停状态和收件箱。失败项集中返回，进程退出码非零。
 - `node verify-diplomacy.mjs --preview GBR` 额外预览最多三个支持独立候选，再预览英国军事通行权。请先关闭已有草案。会切换面板、添加和移除可用条款，绝不发送或推进时间。canAdd 为 false 表示初筛误报，记录原因。草案操作失败时停止后续预览，先查 draft status。可省略 GBR 跳过军事通行权。
 - `draft close GBR` 仅关闭无附加条件的空白草案。移除条款后须确认空白再关闭。受阻原因合并条款和草案两种原生提示。
 - 遇到事件停表后日志丢失起始快照，先查 inbox、处理事件，再按回执使用 finish。不要重新启动同一回合。
@@ -146,7 +313,7 @@ node wire.mjs chronicle 7 18560303
 
 暂停时执行 `node wire.mjs seek 支持独立 5`。也可用英文键，如 `node wire.mjs seek defensive_pact`。默认前 5 个，每次 1–20 个，若回执有 nextOffset，保持暂停，用 `node wire.mjs seek 支持独立 5 5` 跳过前 5 个。每次重新查一次，不随月度自动扫描。
 
-- 按下节英文键顺序支持同盟、防御条约、支持独立、保障独立、外国投资权、军事通行权、过境权。前两项双向，后五项要求对方提供。
+- 支持同盟、防御条约、支持独立、保障独立、外国投资权、军事通行权、过境权、加入国家集团、接纳国家集团使馆、提供使馆、军事援助。前两项双向，其余九项 seek 按对方为来源国初筛。我方提供时请查询草案的 availableOffers。
 - 遍历有首都的其他国家，排除已有同方向条款，按条款核对重叠利益、附属国限制、关税同盟或投资地区等条件，再查 CanSignTreatyWith、IsVisible、IsAvailable。支持独立还要求我方为附属国且与候选方无直接宗属关系。checked 是扫描数，unaddressable 是通过初筛但无法按代码起草的数量，total 是可列出的数量。
 - 按关系降序，同分优先陆军营数多的国家（投资权用 GDP），再按排名和代码排序。态度供参考。查询不打开面板、不发送条约。acceptance 为 null，只有在草案中才能核实 CanIncludeArticleType 和实际接受分。
 
@@ -163,7 +330,7 @@ node wire.mjs draft add GBR support_independence
 ```
 
 - 先看 available 中的 canAdd 和 blocked 中的 reason。未列出的类型可能不可见或数据未取全。取得不到原因时显示 null。
-- 仅支持空白草案添加一项。双边条款可选 alliance、defensive_pact。定向条款可选 support_independence、guarantee_independence、foreign_investment_rights、military_access、transit_rights，均按要求对方提供的方向起草。核实 selected.from 是支持方、selected.to 是受益方。
+- 空白草案直接添加首项，追加时附最新签名。双边条款可选 alliance、defensive_pact。定向条款可选 support_independence、guarantee_independence、foreign_investment_rights、military_access、transit_rights、join_power_bloc、host_power_bloc_embassy、offer_embassy、military_assistance。用 draft add 要求对方提供，用 draft offer 由我方提供。核实 articles 中每项的 from 和 to。
 - `draft term GBR 10` 调整约束年数，可选 5、10、15、25、50、99。对照 bindingDays、ourCost、acceptance、response、positive、negative 和 limits。acceptance 为游戏分数，不是概率。任何变化都要使用最新 stamp。
 - `draft remove GBR <stamp>` 只从当前草案移除所选条款。空白时可执行 `draft close GBR`。禁止对旧签名自动重试。
 - 只有明确决定发送时才用 `draft send GBR <stamp>`。该操作会尝试向外国正式提出条约。拒绝附带义务、海军威胁、多条款、方向不符或发送按钮不可用的草案。attempted 仅表示触发了发送前的回执，不能确认已送达或已签署。须核对游戏通知及 treaties。不要重复发送。govern 和 batch 均不提交条约。
@@ -177,11 +344,15 @@ node wire.mjs draft add GBR support_independence
 | influence | 影响力产出、占用和净额。占用按产出减净额推算。月度调查复用该读数，govern 对赤字预警。 |
 | countries [数量] [偏移量] | 按排名列国家，含国家代码、威望、GDP、人口、营数和舰船数。默认 12，最多 50。每次都重新枚举世界，按需查询。 |
 | subjects [数量] [偏移量] | 本国直属附庸，同时返回类型、独立倾向、每周变化。 |
-| interests | 本国已登记的战略利益地区，区分生效与未生效。未开放宣布和撤销。 |
+| interests | 查询本国利益列表中的战略区域、当前利益等级和参与度。地区参与度随外交、军事存在、领土与宣称、经济等因素变化。 |
 | country GBR | 指定国家概况，attitudeToUs 是对方对我方的态度。目标须在本地国家目录中且有可定位的首都。 |
 | actions GBR | 17 种常用双边行动中可执行或已经生效的项目，另列 blocked 和未取得回执的 missing。 |
 | action CHI increase_relations | 查询单项原生命令说明、效果和适用时的接受理由。命令不可用且没有返回原因时不猜测。 |
 | damage 国家代码 / stop_damaging 国家代码 | 显式开始或停止破坏关系。执行前后核实目标与状态，不加入自动执政策略。 |
+
+`interests` 保留 active、inactive 和 tiers。involvement 中 current 是当前参与度，target 是目标值，trend 表示变化方向。nextThreshold 是下一等级门槛，gap 是当前差额，targetGap 是目标值还差多少。达到最高等级时三个门槛相关字段为 null。旧模组未返回参与度时 involvement 为 null。列表仅含游戏返回的地区。
+
+原版 1.15.3 中，参与度达到 1000 进入「积极参与」，达到 2500 进入「颇具影响」。发起或加入外交博弈的基础等级门槛是前者，同盟和支持独立是后者。目标值达标不代表当前值已达标。条约还要核对双方利益重叠等条件，最终以原版资格检查为准。
 
 行动列表见 [foreign.mjs](foreign.mjs) 中的 actionNames。active 表示当前已生效，valid 是原生命令能否执行，已生效时该命令可能表示撤销。maintenance 是游戏返回的维持费。acceptanceNoObligation 使用不承诺或调用义务时的原生 yes、maybe、no 判断，unknown 表示未取得判断。条约谈判、结盟和支持独立等不在这 17 个普通行动内。查询不会动用义务或发送邀请。
 

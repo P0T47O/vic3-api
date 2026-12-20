@@ -39,6 +39,19 @@ export function buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,
   widgets.push(list('battles',wars,rx('battles',warMatch,make('battles',{att:left,def:right},{
     v_active:size('War.GetActiveBattles'),v_ended:size('War.GetEndedBattles')}))+'\n'+battles.join('\n')))
   const F='MilitaryFormation.',id=F+'GetIDString',chosen=eq(id,'chosen')
+  const coverage=F+'GetProjectPowerRegions',generating=F+'IsGeneratingInvolvement'
+  const value=method=>'MakeScopeValue('+F+method+')'
+  const inRegion=method=>value(method+'(StrategicRegion.Self)')
+  widgets.push(rx('projection',null,sgui('projection',[],{v_fleets:size(fleet)})),
+    list('projection',fleet,[
+      rx('projection',null,make('project_fleet',{fid:id,title:F+'GetNameNoFormatting'},{
+        v_mission:flag(F+'IsOnProjectPowerMission'),v_generating:flag(generating),
+        v_rawPower:value('GetProjectPowerInvolvement'),v_count:size(coverage)})),
+      list('projection',coverage,rx('projection',null,make('project_region',{fid:id,area_name:'StrategicRegion.GetNameNoFormatting'},{
+        v_rawContribution:inRegion('GetInvolvementForProjectPowerRegion'),
+        v_rawWithout:inRegion('GetTargetInvolvementWithoutFleetInRegion'),
+        v_rawWith:inRegion('GetTargetInvolvementInRegion')})))
+    ].join('\n')))
   buildDrill({widgets,rx,eq,and,once,flag,num,size,make,sgui,list,army,fleet,chosen})
   const plays='AccessPlayer.AccessActiveDiplomaticPlays'
   const peaceful=and('IsDataModelEmpty('+wars+')','IsDataModelEmpty('+plays+')')
@@ -54,7 +67,9 @@ export function buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,
     list('stand_recall',fleet,once('stand_recall',F+'RemoveNavalMission',and(chosen,peaceful,F+'HasNavalMission',eq(mission,'kind')))))
   const commander=F+'GetCommander.'
   for(const [kind,model] of [['land',army],['sea',fleet]]){
-    const info=make(kind,{fid:id,title:F+'GetNameNoFormatting',location:"SelectLocalization(MilitaryFormation.IsTraveling,'vle_running',MilitaryFormation.GetShortFormationStatusDesc)"},{
+    // SelectLocalization evaluates the short status even in transit, where
+    // its nested travel tooltip lacks the MilitaryFormation context.
+    const info=make(kind,{fid:id,title:F+'GetNameNoFormatting',location:'__formation_status__'},{
       v_selected:flag(F+'IsSelected'),v_moving:flag(F+'IsTraveling'),v_days:num(F+'GetTravelDaysLeft'),
       v_rawOrg:'MakeScopeValue('+F+'GetOrganizationPercentage)',v_leader:flag(F+'HasCommander'),
       ...(kind==='land'?{v_active:flag(F+'IsMobilized'),v_pending:flag(F+'IsMobilizing'),v_ready:flag(F+'CanDeployToFront'),v_fighting:size(F+'GetActiveBattles')}:{})})
@@ -63,7 +78,10 @@ export function buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,
     const current=make(kind+'_order',{fid:id,current_order:commander+'GetOrderType.GetNameNoFormatting'})
     const next=make(kind+'_next',{fid:id,next_order:commander+'GetNextOrderType.GetNameNoFormatting'})
     const atFront=make(kind+'_front',{fid:id,front_name:commander+'GetFront.GetNameNoFormatting'})
-    widgets.push(list('theater',model,[rx('theater',null,info),rx('theater',F+'HasCommander',leader),
+    widgets.push(list('theater',model,[
+      rx('theater',F+'IsTraveling',info.replace('__formation_status__',"Localize('vle_running')")),
+      rx('theater','Not('+F+'IsTraveling)',info.replace('__formation_status__',F+'GetShortFormationStatusDesc')),
+      rx('theater',F+'HasCommander',leader),
       rx('theater',and(F+'HasCommander',commander+'GetOrderType.IsValid'),current),
       rx('theater',and(F+'HasCommander',commander+'GetNextOrderType.IsValid'),next),
       ...(kind==='land'?[rx('theater',and(F+'HasCommander',commander+'IsAtFront'),atFront)]:[])].join('\n')))
@@ -83,6 +101,7 @@ export function buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,
   }
   const missions=F+'GetPotentialMissionsTypes',missionName='NavalMissionType.GetNameNoFormatting'
   widgets.push(list('fleet_select',fleet,rx('fleet_select',and(chosen,'Not(MilitaryFormation.IsSelected)'),'InformationPanelBar.OpenMilitaryFormationPanel(MilitaryFormation.Self)',acted)),
+    list('fleet_unselect',fleet,rx('fleet_unselect',and(chosen,F+'IsSelected','Not('+F+'HasNavalMission)'),'MilitaryFormation.ToggleSelected',acted)),
     list('missions',fleet,[
       rx('missions',chosen,make('missions',{fid:id},{v_count:size(missions),v_active:flag(F+'HasNavalMission'),v_cancel:flag('IsValid(MilitaryFormation.RemoveNavalMission)')})),
       rx('missions',and(chosen,F+'HasNavalMission'),make('mission_active',{fid:id,mission_name:F+'GetNavalMission.GetType.GetNameNoFormatting'},{v_regions:size(F+'GetNavalMissionSeaRegions')})),
@@ -91,22 +110,34 @@ export function buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,
     ].join('\n')),
     list('recall',fleet,once('recall','MilitaryFormation.RemoveNavalMission',and(chosen,F+'HasNavalMission',eq(F+'GetNavalMission.GetType.GetNameNoFormatting','kind')))))
   const areas=load('map_data/state_regions/99_seas.txt')
-  const province="GetPlayer.MakeScope.Var('vle_patrol_area').GetProvince"
-  const assign=province+'.AssignSelectedFleetsToNewMissionInRegion(NavalMissionType.Self)'
   const free=latch.replace('.Execute(','.IsValid(')
-  const target=and(chosen,F+'IsSelected','Not(MilitaryFormation.HasNavalMission)',eq(province+'.GetStateRegion.GetNameNoFormatting','region'))
-  const send=rx('patrol',and(target,eq(missionName,'kind'),'IsValid('+assign+')',free),latch,
-    'PopupManager.ExecuteOrAskConfirmationIfNeeded('+assign+')')
-  widgets.push(list('patrol',fleet,list('patrol',missions,send,target),chosen))
   const records=[...areas.matchAll(/^(STATE_[A-Z0-9_]+)\s*=\s*\{[^{}]*?provinces\s*=\s*\{\s*"(x[0-9A-Fa-f]{6})"\s*\}/gm)]
   if(!records.length)throw Error('未找到海洋省份')
-  for(const [,key,code] of records){
-    widgets.push(rx('sea_target',eq("'"+key+"'",'region'),sgui('target_'+key,['THIS.GetCountry.GetTagName'],{},'exists = p:'+code,true,
-      'set_variable = { name = vle_patrol_area value = p:'+code+' days = 1 }')))
+  // Sea province colour links do not resolve in scripted GUIs. Use the
+  // actual province supplied by the live sea marker or sea region panel.
+  widgets.push(rx('sea_target',null,sgui('sea_probe',['THIS.GetCountry.GetTagName'])))
+  const seaFiles=new Map()
+  for(const [route,path,hook,province] of [
+    ['marker','gui/map_markers.gui','datacontext = "[SeaNodeMarker]"','SeaNodeMarker.GetProvince'],
+    ['movement','gui/map_markers.gui','name = "sea_node_movement_marker"','SeaNodeMovementMarker.GetSeaNode'],
+    ['panel','gui/sea_region_panel.gui','datacontext = "[SeaRegionPanel.AccessProvince]"','Province']
+  ]){
+    const source=seaFiles.get(path)??load(path)
+    if(source.split(hook).length!==2)throw Error('找不到唯一海区入口 '+path)
+    const area=province+'.GetStateRegion.GetNameNoFormatting'
+    const match=eq(area,'region')
+    const probe=rx('sea_target',match,make('sea_'+route,{area_name:area}))
+    const assign=province+'.AssignSelectedFleetsToNewMissionInRegion(NavalMissionType.Self)'
+    const selectedArea=and(match,eq("'"+route+"'",'index'))
+    const target=and(selectedArea,chosen,F+'IsSelected','Not(MilitaryFormation.HasNavalMission)')
+    const send=rx('patrol',and(target,eq(missionName,'kind'),'IsValid('+assign+')',free),latch,
+      'PopupManager.ExecuteOrAskConfirmationIfNeeded('+assign+')')
+    const receiver=list('patrol',fleet,list('patrol',missions,send,target),and('TimeKeeper.IsPaused',selectedArea))
+    seaFiles.set(path,source.replace(hook,()=>hook+'\n'+probe+'\n'+receiver+'\n'))
   }
+  for(const [path,source] of seaFiles)mod(path,source)
   const log=records.map(([,key])=>'debug_log = "VLE5;[Localize(\'vle_token\')];sea_catalog;[THIS.GetCountry.GetTagName];'+key+';[Localize(\''+key+'\')];!"').join('\n')
-  widgets.push(rx('seas',null,sgui('sea_scan',['THIS.GetCountry.GetTagName'],{v_count:num("'(int32)"+records.length+"'")},'',true,log)),
-    rx('sea_check',null,make('sea_check',{area_name:province+'.GetStateRegion.GetNameNoFormatting'})))
+  widgets.push(rx('seas',null,sgui('sea_scan',['THIS.GetCountry.GetTagName'],{v_count:num("'(int32)"+records.length+"'")},'',true,log)))
   const file='gui/war_panel.gui',anchor='name = "war_panel"',base=load(file)
   if(base.split(anchor).length!==2)throw Error('战争面板入口不唯一')
   const fronts='WarPanel.AccessFronts',[att,def]=sides('WarPanel.GetWar')

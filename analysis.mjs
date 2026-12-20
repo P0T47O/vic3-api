@@ -26,12 +26,12 @@ function unique(rows,k){
 export function decode(rows){
   const s=rows.snapshot
   const header=unique(rows,'census')
-  const [date,income,cost,construction,research]=header,[nStates,nGroups]=header.slice(-2)
+  const [date]=header,[nStates,nGroups]=header.slice(-2)
   guard(s?.country===COUNTRY&&s.date===date&&s.finance&&s.reason==='manual','经济快照与实时数据不一致')
   const states=rowsOf(rows,'area').map(([,name,...raw])=>{
     const [population,jobseekers,unemployed,infrastructure,land,...counts]=raw.map(numeric)
     guard(name&&counts.length===5,'州数据缺失')
-    counts.forEach((n,i)=>guard(rowsOf(rows,'site'+i).filter(r=>r[1]===name).length===n,'建筑列表缺行 '+name))
+    counts.forEach((n,i)=>guard(rows.filter(r=>r[1]===name&&(r[0]==='site'+i||r[0]==='vacant'+i)).length===n,'建筑列表缺行 '+name))
     return {name,population,jobseekers,unemployed,infrastructure:round(infrastructure),land}
   })
   guard(states.length===numeric(nStates)&&states.length===new Set(states.map(x=>x.name)).size,'州列表不完整')
@@ -47,12 +47,26 @@ export function decode(rows){
     guard(!index.has(key)||JSON.stringify(index.get(key))===JSON.stringify(value),'重复建筑数据冲突 '+key)
     index.set(key,value)
   }
+  const factions=decodeGroups(rows,s,nGroups)
+  return finishCensus(rows,s,header,states,index,factions)
+}
+export function decodePolitics(rows){
+  const s=rows.snapshot
+  const [date,nGroups]=unique(rows,'politics_scan')
+  guard(s?.country===COUNTRY&&s.date===date&&s.finance&&s.reason==='manual','政治快照与实时数据不一致')
+  return {...s,factions:decodeGroups(rows,s,nGroups),agitators:roster(rows)}
+}
+function decodeGroups(rows,s,nGroups){
   const factions=rows.filter(r=>['faction','reform'].includes(r[0])).map(([type,name,clout,approval,gov,marginal,impact])=>{
     guard(name&&!!s.enacting===(type==='reform'),'集团与法案不匹配')
     return {name,clout:round(numeric(clout)*100),approval:numeric(approval),government:bool(gov),
       marginal:bool(marginal),...(type==='reform'?{approvalChange:numeric(impact)}:{})}
   }).sort((a,b)=>b.clout-a.clout)
   guard(factions.length===numeric(nGroups)&&new Set(factions.map(x=>x.name)).size===factions.length,'集团数据不完整')
+  return factions
+}
+function finishCensus(rows,s,header,states,index,factions){
+  const [,income,cost,construction,research]=header
   let diplomacy
   try{diplomacy=foreignStatus(rows)}catch(e){diplomacy={unavailable:e.message}}
   const meta=rowsOf(rows,'census_meta')[0]

@@ -32,7 +32,7 @@ export const operations=[
   'downsize','privateQueue','select_index','work','work_pause','work_resume','researchQueue','movements',
   'cabinet','cabinet_open','cabinet_start','cabinet_reset','cabinet_confirm','cabinet_add','cabinet_remove','cabinet_addParty','cabinet_removeParty',
   'formations','recruit','recruit_conscript','upgrade_unit','mobilize','demobilize','navy','supply1','supply2','supply3','supply4','supply5','shipQueue','templates','ship','ship_fleet','midtest','prepare_hold','hold','run_batch','run_turn','overview','withdraw','bill','states','site','expand','queue','top','bottom','drop','technology','research','enqueue','dequeue','legislation','enact','budget','options','select',
-  'agitators','invite','census','flows','inbox','methods','pm_close','pm_choices','pm_apply','peer','relations','improve','stop_improving','trade','tax_on','tax_off','select_default',
+  'agitators','invite','census','politics_scan','census_sites','flows','inbox','methods','pm_close','pm_choices','pm_apply','peer','relations','improve','stop_improving','trade','tax_on','tax_off','select_default',
   ...['import','export'].flatMap(k=>[0,1,2,3,4,5,6].map(i=>k+i)),
   ...['tax','wage'].flatMap(k=>[1,2,3,4,5].map(i=>k+i))]
 export function packet(channel,op){

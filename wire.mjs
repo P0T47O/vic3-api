@@ -3,6 +3,7 @@ import path from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {channels,commands,packet} from './wire-format.mjs'
+import {collectCensus} from './census-batches.mjs'
 import {logPath,Reader} from './api.mjs'
 import {connect,checkpoint,receipts} from './control.mjs'
 import {eventRows,eventTitle} from './events.mjs'
@@ -87,12 +88,16 @@ export async function pulse(kind,op,{file=logPath(),folder=root,timeout=wireTime
   if(!reset)throw Error(kind+' '+op+' 未确认空闲，已复位文件，勿重复操作')
   return result??{op,reset}
 }
-export async function exchange(request,{file=logPath(),folder=root,timeout=wireTimeout(3500)}={}){
+export async function exchange(request,opts){
+  if(request.command==='census')return collectCensus(part=>exchangeOne(part,opts))
+  return exchangeOne(request,opts)
+}
+async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeout(3500)}={}){
   verifyIdle(folder)
   const set=writer('loc',folder),token='r'+randomBytes(6).toString('hex')
   const rows=[]
   const launch=['run_turn','run_batch'].includes(request.command)
-  const capture=request.command==='census'?new Reader(file):null
+  const capture=['census','politics_scan'].includes(request.command)?new Reader(file):null
   let reset=false,launched=false
   let raw=''
   const read=checkpoint(file,(data,chunk)=>{
@@ -113,7 +118,7 @@ export async function exchange(request,{file=logPath(),folder=root,timeout=wireT
     set({...request,token,actor:COUNTRY})
     const until=Date.now()+timeout
     while(Date.now()<until&&!rows.length){await sleep(50);read()}
-    if(rows.length&&rows[0][0]!=='acted')await sleep(['colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
+    if(rows.length&&rows[0][0]!=='acted')await sleep(['colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
     read()
     reset=false
   }finally{set('idle')}

@@ -1,5 +1,5 @@
 import {agitatorCommand,invitations} from './agitators.mjs'
-import {guard,decode,flows,economy,industry,opportunities,politics,alerts} from './analysis.mjs'
+import {guard,decode,decodePolitics,flows,economy,industry,opportunities,politics,alerts} from './analysis.mjs'
 import {resolve} from './ops.mjs'
 import {eventTitle} from './events.mjs'
 import {splitWhy} from './decisions.mjs'
@@ -142,9 +142,8 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
     if(['attention','limit'].includes(result.status))Object.assign(result,notices.report(p=>history(db=>db.remember(run,p))))
     return result
   }
-  const s=await scan()
-  if(op==='economy')return economy(s)
   if(op==='politics'){
+    const s=decodePolitics(await send({command:'politics_scan'}))
     const bill=s.enacting?await execute('bill'):null
     guard(!bill||bill.enacting===s.enacting.name,'在审法案已经改变，请重新查询')
     let movements
@@ -152,6 +151,8 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
     return {...politics(s),agitators:s.agitators,movements,checkpoint:bill?{date:bill.date,phase:bill.phase,setbacks:bill.setbacks,
       success:bill.success,advance:bill.advance,debate:bill.debate,stall:bill.stall}:null}
   }
+  const s=await scan()
+  if(op==='economy')return economy(s)
   if(op==='alerts'){
     const all=alerts(s,prior,'normal',earlier).concat(diplomaticRisks(s,prior))
     for(const warning of history(db=>db.journalWarnings(run)))if(!all.some(a=>a.type===warning.type&&a.value===warning.value))all.push(warning)

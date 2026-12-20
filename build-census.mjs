@@ -23,7 +23,7 @@ export function census({widgets,rx,sgui,flag,num,integer,and,command,region,loc,
   const who="SCOPE.sCharacter('candidate')."
   const roster=sgui('exiles',[],{v_slots:num(slots),v_total:num('GetExilePool.GetNumInviteableExiles')})
   const person=read('inviteable',[who+'GetFullNameNoFormatting',who+'GetIdeology.GetNameNoFormatting'],{candidate:'Character.MakeScope'})
-  for(const op of ['census','agitators']){
+  for(const op of ['census','politics_scan','agitators']){
     widgets.push(rx(op,null,roster),poll(op,pool,rx(op,allowed,person),and('TimeKeeper.IsPaused',vacant)))
   }
   const target=and(allowed,eq('Character.GetFullNameNoFormatting','chosen'),eq('Character.GetIdeology.GetNameNoFormatting','label_0'),
@@ -41,21 +41,35 @@ export function census({widgets,rx,sgui,flag,num,integer,and,command,region,loc,
   const country=rx('census',null,read('area',['GetNameNoFormatting','GetPopulationSize','GetNumJobseekers',
     'GetNumUnemployedWorkingAdults','GetInfrastructureBalance','GetNumFreeArableLand'].map(k=>area+k),
     {region:'State.MakeScope',...Object.fromEntries(models.map((m,i)=>['v_count'+i,size(model(m))]))}))
+  widgets.push(poll('census',stateModel,country))
+  const chosen=Array.from({length:8},(_,i)=>eq('State.GetNameNoFormatting','label_'+i))
+    .reduce((a,b)=>'Or('+a+','+b+')')
+  const scope=and('TimeKeeper.IsPaused',chosen)
+  const batch=rx('census_sites',scope,sgui('site_batch',[area+'GetNameNoFormatting','TimeKeeper.GetCurrentDate.GetString'],{region:'State.MakeScope'}))
+  const built="GreaterThan_int32(Building.GetExpansionLevel,'(int32)0')"
   const sites=models.map((k,i)=>{
     const data=read('site'+i,[area+'GetNameNoFormatting',building+'GetBuildingType.GetKey',building+'GetExpansionLevel',
       building+'GetNoOfEmployed',building+'GetEmployeeCap',building+'GetBalance'],{
       region:'State.MakeScope',site:'Building.MakeScope',v_valid:flag('IsValid(Building.QueueConstruction)'),
       v_queued:flag('Building.HasConstructionQueued'),v_short:flag('Building.HasAnyInputShortage'),
       v_gain:'MakeScopeValue(Building.GetBuildingType.GetExpansionRevenueImpact(Building.Self,Building.GetState))'})
-    return poll('census',model(k),rx('census',null,data))
+    // Empty build slots still count towards the state's model size. Avoid
+    // evaluating construction, shortages and profit for unbuilt entries.
+    const empty=read('vacant'+i,[area+'GetNameNoFormatting'],{region:'State.MakeScope'})
+    return poll('census_sites',model(k),rx('census_sites',built,data)+'\n'+
+      rx('census_sites','Not('+built+')',empty),scope)
   })
-  widgets.push(poll('census',stateModel,[country,...sites].join('\n')))
+  widgets.push(poll('census_sites',stateModel,[batch,...sites].join('\n')))
   const ig="SCOPE.gsInterestGroup('bloc')."
   const busy='GetPlayer.GetLawBeingEnacted.IsValid'
   const group=active=>read(active?'reform':'faction',[ig+'GetNameNoFormatting',ig+'GetClout',ig+'GetApprovalValue'],{
     bloc:'InterestGroup.MakeScope',v_gov:flag('InterestGroup.IsInGovernment'),v_marginal:flag('InterestGroup.IsMarginal'),
     ...active?{v_impact:num('InterestGroup.GetApprovalValueDeltaFromEnactment(GetPlayer.GetLawBeingEnacted.GetLawType.Self)')}:{}})
-  widgets.push(poll('census',igModel,rx('census',busy,group(true))+'\n'+rx('census','Not('+busy+')',group(false))))
+  const reform=group(true),faction=group(false)
+  widgets.push(rx('politics_scan',null,sgui('politics_scan',['TimeKeeper.GetCurrentDate.GetString'],
+    {v_groups:size(igModel)},'',true,'vle_snapshot = { REASON = manual }')))
+  for(const op of ['census','politics_scan'])
+    widgets.push(poll(op,igModel,rx(op,busy,reform)+'\n'+rx(op,'Not('+busy+')',faction)))
   const consume='Building.AccessConsumedGoods',produce='Building.AccessProducedGoods'
   const header=rx('flows',region,sgui('flows',[area+'GetNameNoFormatting',building+'GetBuildingType.GetKey',building+'GetExpansionLevel'],
     {region:'State.MakeScope',site:'Building.MakeScope',v_incount:size(consume),v_outcount:size(produce)}))

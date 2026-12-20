@@ -1,6 +1,6 @@
 # Build a source-only client archive. No game data, generated mod, cache or saves.
 $ErrorActionPreference = 'Stop'
-$files = @('LICENSE','START.md','DEPLOY.md','GOVERN.md','COMMANDS.md','README.md','WORKSHOP.md','ogas-groups.json')
+$files = @('LICENSE','START.md','DEPLOY.md','GOVERN.md','COMMANDS.md','README.md','ROADMAP.md','WORKSHOP.md','ogas-groups.json')
 $pending = [System.Collections.Generic.Queue[string]]::new()
 foreach ($entry in 'build','playset','api','wire','session','replay','verify-diplomacy') {
     $pending.Enqueue("$entry.mjs")

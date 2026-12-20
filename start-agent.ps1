@@ -72,7 +72,7 @@ function Assert-GameClosed {
 }
 if (!$BuildOnly) { Assert-GameClosed }
 $items = Get-ChildItem -LiteralPath $src -File | Where-Object {
-    $_.Name -ne 'update-ops.mjs' -and $_.Name -match '^[a-z][a-z0-9-]*\.mjs$' -or $_.Name -in 'LICENSE','ogas-groups.json','DEPLOY.md','GOVERN.md','COMMANDS.md','README.md','START.md','WORKSHOP.md'
+    $_.Name -ne 'update-ops.mjs' -and $_.Name -match '^[a-z][a-z0-9-]*\.mjs$' -or $_.Name -in 'LICENSE','ogas-groups.json','DEPLOY.md','GOVERN.md','COMMANDS.md','README.md','ROADMAP.md','START.md','WORKSHOP.md'
 }
 $client = [IO.Path]::GetFullPath($ClientDir)
 $mod = Join-Path $client 'vic3_local_economy'

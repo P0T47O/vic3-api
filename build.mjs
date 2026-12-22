@@ -41,7 +41,7 @@ else if(traceFiles.some(f=>fs.existsSync(path.join(here,'vic3_local_economy',f))
   throw Error('输出目录已有事件追踪副本。请使用 --event-trace 更新，或先移走这两个副本再生成普通版')
 mod('LICENSE',fs.readFileSync(path.join(root,'LICENSE'),'utf8'))
 mod('.metadata/metadata.json', JSON.stringify({
-  name:'Victoria 3 Local Economy', id:'vic3_local_economy', version:'0.19.1',
+  name:'Victoria 3 Local Economy', id:'vic3_local_economy', version:'0.19.8',
   supported_game_version:'1.15.*', short_description:'Single player local market snapshots',
   tags:[],relationships:[],game_custom_data:{multiplayer_synchronized:true}
 },null,2))

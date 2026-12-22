@@ -9,6 +9,14 @@ export function buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row
   const colony='State.GetStateRegion.Colonize',pause='State.TogglePauseColonization'
   const seize="GetDiplomaticPlayType('dp_conquer_state').GetStartCommandState(GetPlayer,State.Self)"
   const ok=x=>'IsValid('+x+')',canLand='State.IsValidInvasionTarget'
+  const building="State.GetBuilding(Localize('vle_kind'))"
+  const atSite=and(match,eq(building+'.GetBuildingType.GetKey','kind'))
+  const construct=building+'.QueueConstruction'
+  const queue='AccessPlayer.AccessGovernmentConstructionQueue',q='ConstructionQueueElement.'
+  widgets.push(rx('foreign_site',ready,sgui('foreign_total',['TimeKeeper.GetCurrentDate.GetString'],{v_count:size(queue)})),
+    list('foreign_site',queue,rx('foreign_site',ready,out('foreign_order',{
+      owner:q+'GetState.GetOwner.GetTagName',title:q+'GetState.GetNameNoFormatting',building:q+'GetBuilding.GetBuildingType.GetKey'
+    },{v_pos:num('PdxGuiWidget.GetIndexInDataModel')})),ready))
   const candidates="GetPlayer.MakeScope.GetList('vle_colony_candidates')"
   const clear='clear_variable_list = vle_colony_candidates'
   const catalog=`${clear}
@@ -25,6 +33,10 @@ export function buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row
     'widget = { size = { 1 1 } datacontext = "['+peer+']"\n'+rx('overseas',ready,sgui('overseas',[],{v_total:size(model),v_decentralized:flag(peer+'.IsColonizable')}))+'\n'+
     list('overseas',model,rx('overseas',ready,out('coast',{owner:'State.GetOwner.GetTagName',title,area},{
       v_colony:flag(ok(colony)),v_conquer:flag(ok(seize)),v_land:flag(canLand),v_invasions:size('State.GetInvasions')})),ready)+'\n'+
+    list('foreign_site',model,rx('foreign_site',atSite,row('foreign_site',["SCOPE.sState('region').GetOwner.GetTagName",
+      "SCOPE.sState('region').GetNameNoFormatting","SCOPE.GetFlagName('building_key')","SCOPE.sBuilding('site').GetExpansionLevel"],
+      {region:'State.MakeScope',site:building+'.MakeScope',building_key:'MakeScopeFlag('+building+'.GetBuildingType.GetKey)',v_allowed:flag(ok(construct))})),ready)+'\n'+
+    list('invest',model,once('invest',construct,atSite),ready)+'\n'+
     list('colonize',model,once('colonize',colony,match),ready)+'\n'+
     list('conquer',model,once('conquer',seize,match),ready)+'\n'+
     list('landing_open',model,rx('landing_open',and(match,canLand),'PopupManager.ShowInvasionPlannerPopup(State.Self)',acted),ready)+'\n}',
@@ -41,7 +53,11 @@ export function buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row
       list('invasions','War.GetInvasions',rx('invasions',null,out('inv_operation',{
         attacker:'Invasion.GetInvaderCountry.GetTagName',defender:'Invasion.GetInvadedCountry.GetTagName',
         title:'Invasion.GetTargetState.GetNameNoFormatting'},{v_naval:flag('Invasion.IsNavalInvasion'),
-        v_armies:size('Invasion.GetInvadingArmies'),v_fleets:size('Invasion.GetInvadingFleets'),v_rawProgress:'MakeScopeValue(Invasion.GetProgress)'})))))
+        v_armies:size('Invasion.GetInvadingArmies'),v_fleets:size('Invasion.GetInvadingFleets'),v_rawProgress:'MakeScopeValue(Invasion.GetProgress)',v_cancel:flag(ok('Invasion.Cancel'))})))))
+  widgets.push(list('cancel_invasion',wars,list('cancel_invasion','War.GetInvasions',
+    once('cancel_invasion','Invasion.Cancel',and('Invasion.IsNavalInvasion',
+      eq('Invasion.GetInvaderCountry.GetTagName','actor'),eq('Invasion.GetInvadedCountry.GetTagName','peer'),
+      eq('Invasion.GetTargetState.GetNameNoFormatting','region'))))))
   const file='gui/invasion_planner.gui',anchor='name = "invasion_planner_popup"',base=load(file)
   if(base.split(anchor).length!==2)throw Error('登陆面板入口不唯一')
   const P='InvasionPlannerPopup.',F='MilitaryFormation.',id=F+'GetIDString'

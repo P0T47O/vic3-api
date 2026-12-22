@@ -1,9 +1,10 @@
+import {createHash} from 'node:crypto'
 import {COUNTRY} from './country.mjs'
 import {cleanText} from './event-tooltip.mjs'
 import {numeric} from './diplomacy.mjs'
 import {parsePlay} from './plays.mjs'
 
-export const overseasOps=['colonial','colonies','colony','overseas','colonize','conquer','landing','invade','invasions']
+export const overseasOps=['colonial','colonies','colony','overseas','colonize','conquer','landing','invade','invasions','cancelLanding','foreignSite','invest']
 function check(ok,msg='海外行动回执不完整'){if(!ok)throw Error(msg)}
 const rows=(data,key)=>data.filter(x=>x[0]===key).map(x=>x.slice(1))
 const unique=(xs,msg)=>{check(xs.length===1,msg);return xs[0]}
@@ -53,18 +54,31 @@ export function planner(data){
 }
 export function operations(data){
   const n=numeric(head(data,'invasions',1)[0]),counts=rows(data,'inv_count')
-  const list=rows(data,'inv_operation').map(([attacker,defender,state,naval,armies,fleets,progress])=>({
-    attacker,defender,state,naval:bit(naval),armies:numeric(armies),fleets:numeric(fleets),progress:numeric(progress)
+  const list=rows(data,'inv_operation').map(([attacker,defender,state,naval,armies,fleets,progress,cancel])=>({
+    attacker,defender,state,naval:bit(naval),armies:numeric(armies),fleets:numeric(fleets),progress:numeric(progress),canCancel:cancel!=null&&bit(cancel)&&attacker===COUNTRY&&bit(naval)
   }))
   check(counts.length===n&&list.length===counts.reduce((sum,[x])=>sum+numeric(x),0))
+  for(const x of list)if(x.canCancel){
+    x.canCancel=list.filter(y=>y.naval&&y.attacker===COUNTRY&&y.defender===x.defender&&y.state===x.state).length===1
+    if(x.canCancel)x.stamp=createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,16)
+  }
   return list
 }
-export async function overseas(op,[peer,region,army,fleet,...rest],{read,get,once,act}){
+export async function overseas(op,[peer,region,army,fleet,...rest],{read,get,once,act,resolve}){
   check(rest.every(x=>x==null),'参数过多')
   const colonies=async()=>growth(await read('colonies'))
   const invasions=async()=>operations(await read('invasions'))
   if(op==='colonies')return colonies()
   if(op==='invasions')return invasions()
+  if(op==='cancelLanding'){
+    check(peer&&region&&army&&fleet==null,'用法 cancelLanding 防守国 州名 签名')
+    const match=x=>x.naval&&x.attacker===COUNTRY&&x.defender===peer&&x.state===region
+    const target=unique((await invasions()).filter(match),'未找到唯一的本国登陆行动')
+    check(target.canCancel&&target.stamp===army,'原版不允许取消或登陆状态已变化，请重新查看 invasions')
+    await once('cancel_invasion',{peer,region})
+    const confirmed=!(await invasions()).some(match)
+    return {peer,region,confirmed,...!confirmed?{warning:'未确认取消，请核实 invasions，勿重复提交'}:{}}
+  }
   if(op==='colonial'){
     check((await get('colonial_scan'))[0]===COUNTRY)
     try{return colonial(await read('colonial'),peer)}
@@ -83,6 +97,30 @@ export async function overseas(op,[peer,region,army,fleet,...rest],{read,get,onc
   }
   check(/^[A-Z][A-Z0-9]{2}$/.test(peer)&&peer!==COUNTRY,'请指定其他国家标签')
   check((await get('peer',{peer}))[0]===peer)
+  if(op==='foreignSite'||op==='invest'){
+    check(region&&army&&(op==='invest'?!!fleet:fleet==null),'用法 foreignSite 国家 州 建筑，或 invest 国家 州 建筑 签名')
+    const kind=resolve('building',army).id,fields={peer,region,kind}
+    const inspect=async()=>{
+      const data=await read('foreign_site',fields)
+      const [date,total]=head(data,'foreign_total',2)
+      const [owner,state,id,level,allowed]=head(data,'foreign_site',5)
+      check(date&&owner===peer&&state===region&&id===kind,'海外州、所属国或建筑不匹配')
+      const queue=rows(data,'foreign_order').sort((a,b)=>a[3]-b[3])
+      check(queue.length===numeric(total)&&queue.every(([o,r,k,i],pos)=>o&&r&&k&&numeric(i)===pos),'政府队列不完整')
+      const result={...fields,date,level:numeric(level),canInvest:bit(allowed),government:queue.length,
+        queued:queue.filter(([o,r,k])=>o===peer&&r===region&&k===kind).length}
+      if(result.canInvest)result.stamp=createHash('sha256').update(JSON.stringify([COUNTRY,result,queue])).digest('hex').slice(0,16)
+      return {result,queue}
+    }
+    const {result,queue}=await inspect()
+    if(op==='foreignSite')return result
+    check(result.canInvest&&result.stamp===fleet,'原版不允许建设或投资条件已变化，请重查 foreignSite')
+    await once('invest',fields)
+    const after=await inspect()
+    const confirmed=after.result.date===result.date&&after.result.queued===result.queued+1&&
+      JSON.stringify(after.queue.map(x=>x.slice(0,3)))===JSON.stringify([...queue.map(x=>x.slice(0,3)),[peer,region,kind]])
+    return {...fields,confirmed,queued:after.result.queued,...!confirmed?{warning:'未确认海外项目入列，请核对政府队列，勿重复下单'}:{}}
+  }
   const info=coast(await read('overseas',{peer}),peer)
   if(op==='overseas')return info
   const target=unique(info.states.filter(x=>x.state===region),'请用 overseas 中唯一的州名')

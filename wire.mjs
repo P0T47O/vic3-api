@@ -101,7 +101,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
   let reset=false,launched=false
   let raw=''
   const read=checkpoint(file,(data,chunk)=>{
-    if(['options','journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command)&&raw.length<2097152)raw+=chunk
+    if(['options','bankruptcy','journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command)&&raw.length<2097152)raw+=chunk
     if(capture)for(const line of data.split('\n').slice(0,-1))if(line.includes('VLE1;'))capture.line(line)
     if(request.command==='inbox')for(const e of eventRows(data)){
       if(e.mode===1&&e.country===COUNTRY&&e.paused)rows.push(['popup',e.id,e.count,e.date,e.daysLeft,e.canResume])
@@ -118,7 +118,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
     set({...request,token,actor:COUNTRY})
     const until=Date.now()+timeout
     while(Date.now()<until&&!rows.length){await sleep(50);read()}
-    if(rows.length&&rows[0][0]!=='acted')await sleep(['colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
+    if(rows.length&&rows[0][0]!=='acted')await sleep(['transfer_status','transfer_units','transfer_audit','article_status','article_options','article_review','formation_status','straits','foreign_site','election','lobbies','colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
     read()
     reset=false
   }finally{set('idle')}
@@ -130,7 +130,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
     rows.native=tooltips(raw,token,COUNTRY,request.event_id)
     rows.header=eventHeader(raw,token,COUNTRY,request.event_id)
   }
-  if(['journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command)){rows.raw=raw;rows.token=token}
+  if(['bankruptcy','journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command)){rows.raw=raw;rows.token=token}
   if(capture){
     if(capture.problem||capture.pending||capture.last?.reason!=='manual')throw Error(capture.problem??'本次经济快照不完整')
     rows.snapshot=capture.last
@@ -186,9 +186,9 @@ export function createWire(kind='loc',file=logPath(),opts={}){
       const data=decisionRecord(op,args,meta,result,error)
       db.recordAction(anchor??db.actionAnchor(COUNTRY),data)
     })
-    const record=(['incorporate','privatize','nationalize','createCompany','removeCompany','charter','embargo','rivalry','expelDiplomats','interact'].includes(op)&&isDecision(op,args))||['step','finish','choose','expand','downsize','top','bottom','drop','research','enqueue','dequeue',
+    const record=(['transfer','article','incorporate','privatize','nationalize','createCompany','removeCompany','charter','embargo','rivalry','expelDiplomats','interact'].includes(op)&&isDecision(op,args))||['step','finish','choose','expand','downsize','top','bottom','drop','research','enqueue','dequeue',
       'enact','withdraw','tax','wage','select','consumption','tariff','subsidy','improve','stop_improving','damage','stop_damaging','switch',
-      'colonize','conquer','invade','colony','standDown','peace','assign','unassign','provision','unitType','priority','raise','playStart','addGoal','primary','sway','deploy','order','patrol','recall','draft','decree','institution','invite','subsidize','petition','journalClick','proposal','work','cabinet','mobilize','demobilize','recruit','upgradeUnit','supply','ship'].includes(op)
+      'disband','replaceShips','invest','straitSet','leaveTreaty','cancelLanding','colonize','conquer','invade','colony','standDown','peace','assign','unassign','provision','unitType','priority','raise','playStart','addGoal','primary','sway','deploy','order','patrol','recall','draft','decree','institution','invite','subsidize','petition','journalClick','proposal','work','cabinet','mobilize','demobilize','recruit','upgradeUnit','supply','ship'].includes(op)
     let result
     try{result=await dispatch(meta,op,...args)}
     catch(e){

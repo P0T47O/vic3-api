@@ -5,6 +5,8 @@ import {companyOps,runCompany} from './companies.mjs'
 import {policyOps,runPolicy} from './policy.mjs'
 const data=JSON.parse(fs.readFileSync(new URL('./domains.json',import.meta.url)))
 import {playOps,plays} from './plays.mjs'
+import {transfer} from './transfer.mjs'
+import {straits} from './straits.mjs'
 import {overseasOps,overseas} from './overseas.mjs'
 import {standDown} from './stand-down.mjs'
 import {drillOps,drill} from './drill.mjs'
@@ -13,10 +15,12 @@ import {extraOps,runExtra,bureaucracy,points} from './administration.mjs'
 import {civicOps,runCivic} from './civic.mjs'
 import {effectDetails,lawDetails,enrichedHints,sharedEffects,amendmentDetails,lawAmendments,tooltipAmendments} from './effects.mjs'
 import {petitions} from './event-trace.mjs'
-import {attachTooltips} from './event-tooltip.mjs'
+import {COUNTRY as playerTag} from './country.mjs'
+import {numeric as nativeNumber} from './diplomacy.mjs'
+import {attachTooltips,cleanText as nativeText} from './event-tooltip.mjs'
 import {reserveLevel} from './treasury.mjs'
 let events
-export const supported=[...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','budget','tax','wage','options','select']
+export const supported=['transfer','straits','straitSet',...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','bankruptcy','budget','tax','wage','options','select']
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const plain=s=>s.replace(/\x15(?:!|[^\s\x15]+\s?)/g,'').trim()
 const lawByName=(name,group)=>{
@@ -139,9 +143,25 @@ export async function runOps(op,args,exchange){
     check(result!=='deploy_blocked','游戏当前不允许将所选军团派往该前线，未发出派遣命令')
     check(result==='once','未收到唯一执行回执，请先复核，勿重复操作')
   }
+  if(op==='transfer')return transfer(args,{read,once,roster:()=>runOps('formationStatus',[],exchange),
+    theater:()=>runOps('theater',[],exchange)})
+  if(op==='straits'||op==='straitSet')return straits(op,args,{read,once})
+  if(op==='bankruptcy'){
+    check(args.every(x=>x==null),'bankruptcy 仅预览，不接受执行参数')
+    const rows=await read('bankruptcy')
+    const [key,balance,radicals,valid,recent,...extra]=one(rows)
+    check(key==='bankruptcy'&&!extra.length&&[valid,recent].every(x=>['0','1'].includes(x)),'破产预览数据不完整')
+    const {token,raw}=rows
+    const parts=raw?.split('VLERISK;'+token+';'+playerTag+';vleBegin')
+    const text=parts?.length===2?parts[1]:null,end=text?.indexOf('vleEnd;'+token+';END')
+    const description=end>0&&!/VLE\w*;|VLE-FLUSH/.test(text.slice(0,end))?nativeText(text.slice(0,end)):null
+    const predictedBalance=nativeNumber(balance)
+    return {previewOnly:true,canDeclare:valid==='1',recentBankruptcy:recent==='1',predictedBalance,
+      stillInDeficit:predictedBalance<0,additionalRadicals:nativeNumber(radicals),description:description||null}
+  }
   if(propertyOps.includes(op))return runProperty(op,args,{read,once,resolve})
   if(companyOps.includes(op))return runCompany(op,args,{read,act,once,data})
-  if(overseasOps.includes(op))return overseas(op,args,{read,get,act,once})
+  if(overseasOps.includes(op))return overseas(op,args,{read,get,act,once,resolve})
   if(op==='standDown')return standDown(args,{read,once})
   if(drillOps.includes(op))return drill(op,args,{read,once})
   if(playOps.includes(op))return plays(op,args,{read,act,once,get})

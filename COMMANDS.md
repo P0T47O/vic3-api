@@ -2,6 +2,78 @@
 
 在客户端目录执行。先按 [部署说明](DEPLOY.md) 设置国家标签和日志路径。执政时优先参考 [GOVERN.md](GOVERN.md)。
 
+## 编队调动与条约参数
+
+以下命令省略 `node wire.mjs`。先在暂停的独立副本中使用。尖括号是需要替换的值。不要在预览期间切国、推进时间或手动改面板。签名变化、回执异常或 `confirmed:false` 时先查状态，不重复提交。两组操作均不交给 `govern apply` 自动执行。
+
+### 拆分、调动、合并
+
+1. `formationStatus` 查编队 ID。`transfer open <源ID> new` 向新编队拆分，`transfer open <源ID> <目标ID>` 向已有同军种编队调动。左右两侧分别是来源和去向。
+2. `transfer status` 查看左右两侧 ID、单位数、是否有未确认改动、原版确认许可及 `stamp`。`transfer half <stamp>` 移动一半。`transfer all <stamp>` 仅允许向已有编队移动全部单位。原版是否删除空编队需单独核对。
+3. 精确调动用 `transfer units` 列出左侧单位，再用 `transfer unit <index> <单位清单stamp>` 调动一个。不要复用窗口签名。多次调动每步重新查询，列表缺项、过长或无法唯一定位时停止。
+4. `transfer reset <窗口stamp>` 重置预览，`transfer close <窗口stamp>` 关闭窗口。只有 `transfer confirm <窗口stamp> confirm` 会正式提交。提交后查 `formationStatus` 和 `formations`。陆军的 `confirmed` 按编队 ID 与兵力容量变化初判，不能代替逐兵种核实；舰队按舰船数核对。未核实结果时勿重发。
+
+陆军面板数 `panelCount` 可能与实际可选单位数 `listed` 不同，按分组清单核对。确认结果与窗口是否关闭分开返回。若 `confirmed:true` 但 `panelOpen:true`，查看 `next` 后再关闭。若舰队全并需要二次确认，`confirmationRequested:true` 仅表示请求原版弹窗。核对弹窗后手动确认或取消，按 `next` 运行只读的 `transfer verify <源舰队ID> <目标舰队ID> <预期合计舰数>`。仅当源消失且目标舰数匹配时返回 `matches:true`，该命令只检查当前状态。
+
+单舰调动默认开放。已有舰队间一次转移多艘且保留源舰队时，仍需在独立副本设置 `$env:VIC3_EXPERIMENTAL_FLEET_TRANSFER='1'` 才能提交。**舰队全并为实验功能，仅在玩家明确要求时使用。** 不要为处理临时舰队而主动全并。
+
+确认后看 `fleetTotals` 和 `status`。若舰船暂时编入额外舰队，数量与预览吻合且仍有相关舰队在航行，返回 `status:pending`、`pending:true` 和 `confirmed:false`。保留 `next`，待停航后原样执行只读复查，勿重复提交。`status:confirmed` 表示编队数量符合预期，按舰名核对用 audit。`status:unverified` 表示证据不足或数量异常，不能推定调动失败或重发。
+
+`transfer audit [舰名]` 只读查询全国舰船列表总数 `total` 与编队合计 `rosterTotal`，列出无归属舰名、各舰队计数不符项及可选的同名舰全部匹配。位置只对本次查询有效。超过 256 艘时 `complete:false`，只看前 256 艘，不能据此判断缺舰或归属。
+
+若部分调动后出现额外舰队，`next` 会在两项预期舰数后再附带额外舰队 ID（多个以逗号分隔）。原样执行即可。此时 `countsMatch` 仅比较两侧数量，`matches` 还要求额外舰队已消失。三方的航行状态汇总为 `allStationary` 和 `maxTravelDays`，表示是否均已停止航行和最长剩余航行天数。状态不全时两项均为 null。停航不保证已合并，须按舰名核实。命令不会自动推进时间。
+
+### 单项带参数条约
+
+五类单项参数条约默认开放。加入草案与正式发送分开执行，发送仍需最新签名和明确的 `confirm`。金额、商品、州和单舰已在英国副本验证到加入草案及移除，垄断权验证到选定建筑。正式发送尚未实局验收。若输入回执异常，先查 `article status <国家>`，不要重发。
+
+先用 `draft open GBR` 打开空白草案。`draft status GBR` 的 `inputOptions` 列出可尝试输入的条款。`offer_` 前缀表示由我方提供，调用 `article open` 时去掉前缀，使用 `offer`。对方提供用 `demand`。实际许可看原版输入窗口与最终回执。
+
+| 条款 ID | 按顺序设置的字段 |
+| --- | --- |
+| `money_transfer` | `quantity` |
+| `goods_transfer` | `goods`、`quantity` |
+| `state_transfer` | `state` |
+| `ship_transfer` | `ship`，仅一艘 |
+| `acquire_monopoly_for_company` | `company`、`building_type` |
+
+所有条约候选按原生位置排序。游戏筛选后内部位置可能跳号，仍按总数和位置唯一性核对。请使用返回的连续 `index` 和该次签名。同名项不能按序号强选。金额和商品只接受范围内的正整数，读到非整数时不会截断提交。
+
+若参数缺失拿不到签名，可用 `article cancel FRA offer money_transfer confirm` 放弃尚未加入空草案的输入。按实际国家、方向、条款替换参数。游戏端核对窗口身份后只关闭输入菜单，无需读取金额。再查 `draft status FRA`。已有条款时此命令拒绝执行。
+
+以提供商品为例，依次执行下列命令，每行使用最新回执。A、B、C 等占位符请替换，不可整段盲跑。
+
+```powershell
+node wire.mjs article open GBR offer goods_transfer
+node wire.mjs article options GBR goods
+node wire.mjs article set GBR goods <序号> <候选签名A>
+node wire.mjs article status GBR
+node wire.mjs article set GBR quantity <范围内正整数> <输入签名B>
+node wire.mjs article add GBR <最新输入签名C>
+node wire.mjs article review GBR
+```
+
+- `article options 国家 字段` 返回候选和签名，按序号选择，同名或超过 256 项不操作。数量用 `article status` 的 `range` 和 `stamp`，不要假定单位或频率。`set` 后重新核对每个值。
+- `article close 国家 <签名>` 关闭输入窗口。`article add` 只把参数写入空白草案。`article review` 核对双方、参数、期限、成本、接受分和原版按钮状态。若已加入但输入窗口仍开，用 `review` 的签名关闭窗口再复查。
+- `article remove 国家 <草案签名>` 移除条款。仅在明确决定正式提出条约后执行 `article send 国家 <草案签名> confirm`。`attempted` 仅表示尝试发出，需检查对方通知和 `treaties`。不允许附加义务、海军威胁、混合条款或同时提供多艘船。
+- 承担债务用原有 `draft offer 国家 take_on_debt` 或 `draft add 国家 take_on_debt`，具体债务和影响请核对原版提示。普通草案的 `draft send` 与上述 `article send` 相互独立。
+
+## 既有系统的扩展操作（0.19.2，待实局验收）
+
+以下命令均接在 `node wire.mjs` 后面。使用同版客户端和新生成的本地模组。先在单人副本暂停，读取当前状态，逐项核对目标与影响。`stamp` 取自最新查询，尖括号表示占位符。写入回执缺失或 `confirmed:false` 时先查现状，不自动重发。以下操作不纳入 `govern apply`。
+
+| 查询 | 结果与后续操作 |
+| --- | --- |
+| `treaties` | `canLeave` 和 `stamp` 表示可尝试退出。`leaveTreaty <index> <stamp>` 会正式退出，按双方、条约名称和位置定位，只支持前 32 项。执行后检查条约是否已从生效列表消失。 |
+| `draft status GBR` | 核对每条 `from/to`、约束期、接受分和成本。`draft send GBR <stamp>` 可提交单条或多条无参数白名单条款。提交不代表对方同意。 |
+| `overseas FRA` | 先找目标州。`foreignSite FRA <州名> coal_mine` 查询当地等级、本国队列内同一项目数和原版建设许可。`invest FRA <州名> coal_mine <stamp>` 只追加一级。确认的是本国政府队列新增目标国项目，非竣工或取得产权。 |
+| `formationStatus` | 按 ID 返回本国陆军与舰队。`replaceShips <舰队ID> on|off <stamp>` 切换损失替换。`disband <ID> <stamp> confirm` 会解散整支编队，先核对兵力和名称。 |
+| `invasions` | `cancelLanding <防守国标签> <目标州> <stamp>` 只取消本国发起、目标唯一且允许取消的海军登陆。 |
+| `straits` | 仅列出本国市场的海峡。`ourAccess` 为本国通行状态。`First` 和 `Second` 各列州、控制国、当前值与 `choices`。`controller:null` 表示原版没有返回控制国，不能据州名推断控制权。`allowedStatus` 是原版准入说明。“所有国家”对应只读值 `All`。规则无法唯一对应时保留 `value:null`，不提供写入选项。用 `straitSet <ID> <岸> <字段> <目标值> <stamp>` 调整本国控制侧。`toll` 按控制国设置，可能同时影响两岸。`access` 和 `allowed` 分别按州设通行方式和允许国家范围。修改后重查。 |
+| `election` | 是否实行选举、原版日期、竞选期、选民数、投票率及政党民调。`pollVotingPowerShare` 为原始比例，`pollVoters` 为民调人数，均不代表最终开票结果。各党民调全为零时返回 `pollWarning`，不可推断为零支持率。 |
+| `lobbies` | 本国游说团的类别、目标国、满意度与成员集团数，不推断具体诉求。 |
+| `bankruptcy` | 只读。显示原版按钮是否可用、近期破产修正、预测收支、新增激进派和原版说明。说明不完整时返回 `null`。没有提交破产命令。 |
+
 ## 0.19.1 政治查询与分批调查
 
 - `node wire.mjs politics` 使用独立的 politics_scan，读取基础快照、利益集团、鼓动者，并按需查询法案和运动。不会扫描各州建筑，也不会刷新综合经营历史。`brief cached` 仍显示上次完整调查。内阁改组后请用 politics 核对实际合法性。
@@ -48,7 +120,7 @@
 - `interact CHI redeem_obligation` 查看目标是否欠我方义务（owedToUs）。正式兑现会消耗义务，提交后核对该标志。关系变化不能单独证明已兑现。
 - `interact CHI fund_lobbies` 预览资助游说团，`interact CHI stop_fund_lobbies` 预览停止。先核对维护费和原版效果。上述三种操作只有追加本次有效 stamp 才会提交。
 - `draft status GBR` 返回 articles，每项含 key、id、from、to。单项保留 selected。第一项沿用原命令，追加时用 `draft add GBR military_access <stamp>` 或 `draft offer GBR foreign_investment_rights <stamp>`，以当次 canAdd 为准。`draft term GBR 10` 可调整组合草案期限。每步核对所有条款方向，使用最新签名。
-- `draft remove GBR <stamp> offer_foreign_investment_rights` 按 articles 中的完整 key 移除指定条款。多条款必须指定 key。canSend 反映原版按钮，API 仅允许单条款发送。未知、重复、带义务或海军威胁的草案不允许编辑。
+- `draft remove GBR <stamp> offer_foreign_investment_rights` 按 articles 中的完整 key 移除指定条款。多条款必须指定 key。canSend 反映原版按钮，API 会复核条款组合与方向。未知、重复、带义务或海军威胁的草案不允许编辑。
 
 ### 舰队与内阁
 
@@ -310,7 +382,7 @@ node wire.mjs chronicle 7 18560303
 
 ## 外交查询与回归验收
 
-- 暂停的单人副本中，设置 VIC3_COUNTRY 后运行 `node verify-diplomacy.mjs`。只读国家目录、附庸、国家集团、11 种条款初筛及分页，最后核实日期、暂停状态和收件箱。失败项集中返回，进程退出码非零。
+- 暂停的单人副本中，设置 VIC3_COUNTRY 后运行 `node verify-diplomacy.mjs`。只读国家目录、附庸、国家集团、12 种无参数条款初筛及分页，最后核实日期、暂停状态和收件箱。失败项集中返回，进程退出码非零。
 - `node verify-diplomacy.mjs --preview GBR` 额外预览最多三个支持独立候选，再预览英国军事通行权。请先关闭已有草案。会切换面板、添加和移除可用条款，绝不发送或推进时间。canAdd 为 false 表示初筛误报，记录原因。草案操作失败时停止后续预览，先查 draft status。可省略 GBR 跳过军事通行权。
 - `draft close GBR` 仅关闭无附加条件的空白草案。移除条款后须确认空白再关闭。受阻原因合并条款和草案两种原生提示。
 - 遇到事件停表后日志丢失起始快照，先查 inbox、处理事件，再按回执使用 finish。不要重新启动同一回合。
@@ -336,10 +408,10 @@ node wire.mjs draft add GBR support_independence
 ```
 
 - 先看 available 中的 canAdd 和 blocked 中的 reason。未列出的类型可能不可见或数据未取全。取得不到原因时显示 null。
-- 空白草案直接添加首项，追加时附最新签名。双边条款可选 alliance、defensive_pact。定向条款可选 support_independence、guarantee_independence、foreign_investment_rights、military_access、transit_rights、join_power_bloc、host_power_bloc_embassy、offer_embassy、military_assistance。用 draft add 要求对方提供，用 draft offer 由我方提供。核实 articles 中每项的 from 和 to。
+- 空白草案直接添加首项，追加时附最新签名。双边条款可选 alliance、defensive_pact。定向条款可选 support_independence、guarantee_independence、foreign_investment_rights、military_access、transit_rights、join_power_bloc、host_power_bloc_embassy、offer_embassy、military_assistance、take_on_debt。用 draft add 要求对方提供，用 draft offer 由我方提供。核实 articles 中每项的 from 和 to。
 - `draft term GBR 10` 调整约束年数，可选 5、10、15、25、50、99。对照 bindingDays、ourCost、acceptance、response、positive、negative 和 limits。acceptance 为游戏分数，不是概率。任何变化都要使用最新 stamp。
 - `draft remove GBR <stamp>` 只从当前草案移除所选条款。空白时可执行 `draft close GBR`。禁止对旧签名自动重试。
-- 只有明确决定发送时才用 `draft send GBR <stamp>`。该操作会尝试向外国正式提出条约。拒绝附带义务、海军威胁、多条款、方向不符或发送按钮不可用的草案。attempted 仅表示触发了发送前的回执，不能确认已送达或已签署。须核对游戏通知及 treaties。不要重复发送。govern 和 batch 均不提交条约。
+- 只有明确决定发送时才用 `draft send GBR <stamp>`。该操作会尝试向外国正式提出条约。拒绝附带义务、海军威胁、未知条款、方向不符或发送按钮不可用的草案。attempted 仅表示触发了发送前的回执，不能确认已送达或已签署。须核对游戏通知及 treaties。不要重复发送。govern 和 batch 均不提交条约。
 
 ## 外交情报与行动评估（部分功能待实局验收）
 

@@ -32,7 +32,7 @@ const titles={
   research:'研究',enqueue:'加入科研队列',dequeue:'移出科研队列',enact:'推动立法',withdraw:'撤回法案',
   tax:'调整税率',wage:'调整工资',consumption:'消费税',tariff:'关税',subsidy:'贸易补贴',subsidize:'建筑补贴',
   decree:'州法令',institution:'机构投入',cabinet:'内阁改组',switch:'切换生产方式',petition:'政府请愿',
-  invite:'邀请鼓动者',proposal:'回应外交提议',journalClick:'日志选择',draft:'条约草案',
+  invite:'邀请鼓动者',proposal:'回应外交提议',journalClick:'日志选择',draft:'条约草案',leaveTreaty:'退出条约',cancelLanding:'取消登陆',transfer:'调动编队单位',article:'条约参数',disband:'解散编队',replaceShips:'舰船损失替换',invest:'海外投资',straitSet:'调整海峡政策',
   improve:'改善关系',stop_improving:'停止改善关系',damage:'破坏关系',stop_damaging:'停止破坏关系',
   colonize:'建立殖民地',colony:'殖民管理',conquer:'发起征服博弈',playStart:'发起外交博弈',addGoal:'追加战争目标',
   primary:'升级主要目标',sway:'拉拢参战',deploy:'派遣军团',order:'作战命令',invade:'海军登陆',
@@ -41,6 +41,8 @@ const titles={
   mobilize:'动员',demobilize:'复员',recruit:'扩编',supply:'补给船投入',ship:'造舰',choose:'事件选择',select:'事件选择'
 }
 export function isDecision(op,args=[]){
+  if(op==='transfer')return args[0]==='confirm'
+  if(op==='article')return ['send','add','remove'].includes(args[0])
   if(op==='charter')return !!args[['investment','trade'].includes(args[2])?3:4]
   if(op==='interact')return !!args[2]
   if(['embargo','rivalry'].includes(op))return !!args[2]
@@ -88,10 +90,19 @@ export function decisionRecord(op,args,meta,result={},error){
   const entry={op,args:params,status,date,event:event?.id,changed,added,removed,closed,label,next,warning,
     confirmed,attempted,why:meta.why,error,title:meta.title,index:op==='select'?result?.index:undefined}
   if(isDecision(op,params))entry.description=describe(entry)
+  if(op==='transfer'&&result.preview){
+    const {left,right}=result.preview
+    entry.description='调动编队 '+left.name+' → '+(result.target?.name||right.name||'新编队')+'（预览 '+left.count+' / '+right.count+'）'
+  }
+  if(op==='article'&&entry.description){
+    const detail=result.article??result
+    if(detail.id&&detail.values)entry.description+=' '+detail.from+' → '+detail.to+' '+detail.id+' '+Object.values(detail.values).join(' ')
+  }
   return entry
 }
 export function outcome(x){
   if(x.error)return '报错'
+  if(x.op==='transfer'&&x.status==='pending')return '在途'
   if(x.confirmed===false||x.attempted===true&&x.confirmed!==true)return '待核实'
   if(x.changed===false)return '未变更'
   if(x.warning)return '有提示'

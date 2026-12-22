@@ -51,7 +51,7 @@ export function buildCompanies({widgets,load,mod,rx,eq,and,once,flag,num,size,ro
     const description=str("Concatenate('vleBegin',Concatenate(GetDesc("+action+"),'vleEnd'))")
     const selected=eq(name,'chosen')
     const desc=rx(op,selected,sgui(op+'_desc',[text('company_type')],{company_type:str(name),description},'',false,payload))
-    const potential=type+'.GetPotentialBuildingTypes(GetPlayer.Self)'
+    const potential='CompanyType.GetPotentialBuildingTypes(GetPlayer.Self)'
     const goods=(candidate?type:'Company')+'.GetPrestigeGoods'
     const profileFields={
       prosperity:type+'.GetProsperityModifier.GetDesc',
@@ -71,7 +71,10 @@ export function buildCompanies({widgets,load,mod,rx,eq,and,once,flag,num,size,ro
     const prestige=list(op,goods,rx(op,selected,row(op+'_prestige',[text('goods_name')],{
       goods_name:str('Goods.GetNameNoFormatting'),v_pos:pos})),selected)
     const hq=candidate?'':rx(op,selected,row(op+'_hq',[text('headquarters')],{headquarters:str('Company.GetState.GetNameNoFormatting')}))
-    const read=list(op,types,[main,desc,profile,extension,prestige,hq,list(op,industries,building)].join('\n'))
+    // GetPotentialBuildingTypes requires the native CompanyType context.
+    const detail=candidate?profile+'\n'+extension:
+      'widget = { size = { 1 1 } datacontext = "[Company.GetCompanyType]"\n'+profile+'\n'+extension+'\n}'
+    const read=list(op,types,[main,desc,detail,prestige,hq,list(op,industries,building)].join('\n'))
     // Keep the target mounted across the idle transition used by once().
     const write=once(candidate?'company_create':'company_remove',action,selected)
     return {read:summary+'\n'+read,write}

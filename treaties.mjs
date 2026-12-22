@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto'
+import {inputs} from './articles.mjs'
 import {COUNTRY} from './country.mjs'
 import {cleanText} from './event-tooltip.mjs'
 import {numeric} from './diplomacy.mjs'
 
 export const terms=[5,10,15,25,50,99]
 export const clauses=['alliance','defensive_pact','support_independence','guarantee_independence','foreign_investment_rights','military_access','transit_rights',
-  'join_power_bloc','host_power_bloc_embassy','offer_embassy','military_assistance']
+  'join_power_bloc','host_power_bloc_embassy','offer_embassy','military_assistance','take_on_debt']
 export const mutual=id=>clauses.slice(0,2).includes(id)
 const check=(ok,msg='条约数据不完整，停止操作')=>{if(!ok)throw Error(msg)}
 const bit=v=>{check(v==='0'||v==='1');return v==='1'}
@@ -17,6 +18,7 @@ function one(rows,k,n){
   check(matches.length===1&&matches[0].length===n)
   return matches[0]
 }
+const signature=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,16)
 export function treaties(rows){
   const total=nat(one(rows,'treaties',1)[0]),heads=list(rows,'agreement')
   check(heads.length===total)
@@ -24,8 +26,10 @@ export function treaties(rows){
   const articles=parts.map(k=>list(rows,'article_'+k))
   const keys=new Set()
   const items=heads.map(row=>{
-    check(row.length===9)
-    const [left,right,name,index,days,pending,...sizes]=row
+    check(row.length===9||row.length===10)
+    const [left,right,name,index,days,...tail]=row
+    const canLeave=tail.length===5?bit(tail.shift()):false
+    const [pending,...sizes]=tail
     const key=JSON.stringify(row.slice(0,3))
     check(name&&[tag(left),tag(right)].includes(COUNTRY)&&!keys.has(key),'条约同名或签约国不符，不能可靠归组')
     keys.add(key)
@@ -38,6 +42,8 @@ export function treaties(rows){
         result.articles.push({name:cleanText(r[3]),...k==='mutual'?{mutual:true}:{from:r[4],to:r[5]}})
       })
     })
+    result.canLeave=canLeave&&!result.pending&&result.index<=32&&result.name===name
+    if(result.canLeave)result.stamp=signature([COUNTRY,result])
     return result
   }).sort((a,b)=>a.index-b.index)
   check(items.every((x,i)=>x.index===i+1)&&items.flatMap(x=>x.articles).length===articles.flat().length)
@@ -66,6 +72,9 @@ export function parseDraft(rows,peer){
     response:bit(yes)?'yes':bit(maybe)?'maybe':'no',canSend:bit(valid),
     owe:bit(owe),ask:bit(ask),call:bit(call),threat:bit(threat),
     offers:nat(offers),demands:nat(demands),mutual:nat(both)}
+  const inputKeys=Object.keys(inputs).flatMap(id=>[id,'offer_'+id])
+  d.inputOptions=inputKeys.filter(k=>list(rows,'parameter_'+k).some(([tag])=>tag===peer))
+  d.inputOpen=list(rows,'input_open').length>0
   const selected=[]
   if(list(rows,'draft_leaders').length){
     const [actor,target,us,them]=one(rows,'draft_leaders',4)
@@ -93,8 +102,11 @@ export function parseDraft(rows,peer){
       const {id,from,to}=d.articles[0]
       d.selected={id,from,to}
     }
+  }else if(count===1&&['Offers','Demands'].some(k=>list(rows,'input_saved_'+k).length===1)){
+    d.parameterized=true
+    d.next='article review '+peer
   }else d.warning='条款未知、重复或回执不完整，已禁止编辑和发送'
-  const editable=complete&&!d.owe&&!d.ask&&!d.call&&!d.threat
+  const editable=complete&&!d.inputOpen&&!d.owe&&!d.ask&&!d.call&&!d.threat
   const canAdd=(key,can)=>bit(can)&&editable&&!d.articles.some(x=>x.key===key)
   d.available=clauses.flatMap(id=>list(rows,'option_'+id).map(([target,can])=>{
     check(target===peer)
@@ -119,12 +131,11 @@ export function parseDraft(rows,peer){
     }
   }
   for(const k of ['positive','negative','limits'])d[k]=detail(rows,peer,k)
-  if(count>1&&editable)d.warning='多条款草案可编辑，暂不支持正式发送'
   if(count&&editable)
     d.stamp=createHash('sha256').update(JSON.stringify([COUNTRY,d])).digest('hex').slice(0,16)
   return d
 }
-const names=['同盟','防御条约','支持独立','保障独立','外国投资权','军事通行权','过境权','加入国家集团','接纳国家集团使馆','提供使馆','军事援助']
+const names=['同盟','防御条约','支持独立','保障独立','外国投资权','军事通行权','过境权','加入国家集团','接纳国家集团使馆','提供使馆','军事援助','承担债务']
 async function seek([key,limit='5',offset='0',extra],read,countries){
   const kind=clauses[names.indexOf(key)]??key
   check(clauses.includes(kind)&&/^(?:[1-9]|1\d|20)$/.test(limit)&&/^\d{1,5}$/.test(offset)&&extra==null,
@@ -168,7 +179,19 @@ async function seek([key,limit='5',offset='0',extra],read,countries){
 
 export async function runTreaty(op,args,{read,resolve,get,data}){
   if(op==='seek')return seek(args,read,data.country)
-  if(op==='treaties')return treaties(await read('treaties'))
+  const agreements=async()=>treaties(await read('treaties'))
+  if(op==='treaties')return agreements()
+  if(op==='leaveTreaty'){
+    const [index,stamp,...extra]=args
+    check(/^[1-9]\d*$/.test(index)&&stamp&&extra.every(x=>x==null),'用法 leaveTreaty 序号 签名')
+    const item=(await agreements()).items[Number(index)-1]
+    check(item?.canLeave&&item.stamp===stamp,'条约已变化或不可退出，请重新查询 treaties')
+    const {name,left,right}=item
+    const receipt=await read('leave_treaty',{index:String(index),chosen:name,kind:left,peer:right})
+    check(receipt.length===1&&receipt[0][0]==='once','退出回执异常，请核实，勿重试')
+    const confirmed=!(await agreements()).items.some(x=>x.name===name&&x.left===left&&x.right===right)
+    return {name,left,right,confirmed,...!confirmed?{warning:'尚未确认退出，请核实通知与 treaties，勿重复提交'}:{}}
+  }
   const [mode,target,value,extra,...rest]=args
   check(['open','close','status','add','offer','term','remove','send'].includes(mode)&&rest.every(x=>x==null)&&
     (extra==null||['add','offer','remove'].includes(mode)),'用法 draft open|close|status|add|offer|term|remove|send 国家 [条款、年数或签名] [追加签名或移除键]')
@@ -190,6 +213,7 @@ export async function runTreaty(op,args,{read,resolve,get,data}){
     return inspect()
   }
   const before=await inspect()
+  check(!before.inputOpen,'请先关闭条款参数窗口')
   const keys=before.articles?.map(x=>x.key)
   const matches=(after,expected)=>after.date===before.date&&after.articles&&!after.owe&&!after.ask&&!after.call&&!after.threat&&
     JSON.stringify(after.articles.map(x=>x.key).sort())===JSON.stringify([...expected].sort())
@@ -229,10 +253,18 @@ export async function runTreaty(op,args,{read,resolve,get,data}){
     check(matches(after,keys.filter(x=>x!==kind)),'未确认撤销条款，请检查面板')
     return after
   }
-  check(keys.length===1,'多条款草案暂不支持发送')
-  const kind=keys[0]
+  const count=String(before.bindingDays)
   check(before.canSend,'原版发送按钮不可用')
   check(terms.some(x=>x*365===before.bindingDays),'未知约束期，未发送')
-  await pulse('draft_send',{kind,count:String(before.bindingDays)})
-  return {peer,kind:before.selected.id,selected:before.selected,status:'attempted',confirmed:false,warning:'仅确认触发发送，须核实游戏通知与生效条约，勿重复提交'}
+  if(keys.length===1)await pulse('draft_send',{kind:keys[0],count})
+  else{
+    const fields={count}
+    for(const [i,n] of [before.offers,before.demands,before.mutual].entries()){
+      fields['label_'+i]=clauses.filter(id=>mutual(id)===(i===2))
+        .map(id=>keys.includes((i===0?'offer_':'')+id)?'1':'0').join('')
+      fields['label_'+(i+3)]=String(n+1)
+    }
+    await pulse('draft_bundle',fields)
+  }
+  return {peer,...before.selected?{kind:before.selected.id,selected:before.selected}:{articles:before.articles},status:'attempted',confirmed:false,warning:'仅确认触发发送，须核实游戏通知与生效条约，勿重复提交'}
 }

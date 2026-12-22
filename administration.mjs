@@ -1,4 +1,7 @@
-export const extraOps=['work','researchQueue','movements','cabinet','formations','mobilize','demobilize','recruit','upgradeUnit','navy','supply','shipQueue','templates','ship']
+import {createHash} from 'node:crypto'
+import {COUNTRY} from './country.mjs'
+import {numeric} from './diplomacy.mjs'
+export const extraOps=['formationStatus','disband','replaceShips','election','lobbies','work','researchQueue','movements','cabinet','formations','mobilize','demobilize','recruit','upgradeUnit','navy','supply','shipQueue','templates','ship']
 
 const round=n=>Math.round(n*100)/100
 export function bureaucracy(income,delta){
@@ -26,6 +29,67 @@ export async function runExtra(op,args,{read,get,act,once,resolve,data,check,int
     return items
   }
   const named=(items,name)=>one(items.filter(x=>x.name===name))
+  if(['formationStatus','disband','replaceShips'].includes(op)){
+    const status=async()=>{
+      const rows=await read('formation_status'),[date,armies,fleets]=header(rows,'formation_status')
+      check(date&&armies&&fleets,'编制总数缺失')
+      const list=['army','fleet'].flatMap((type,i)=>complete(rowsOf(rows,'roster_'+type),[armies,fleets][i],type)
+        .map(([,id,name,current,max,disband,ships,replace,toggle])=>{
+          check(id&&name&&[disband,...i?[replace,toggle]:[]].every(x=>['0','1'].includes(x)),'编制状态缺失')
+          const item={type,id,name,manpower:numeric(current),capacity:numeric(max),canDisband:disband==='1',
+            ...i?{ships:numeric(ships),replaceLostShips:replace==='1',canToggle:toggle==='1'}:{}}
+          if(item.canDisband||item.canToggle)item.stamp=createHash('sha256').update(JSON.stringify([COUNTRY,date,item])).digest('hex').slice(0,16)
+          return item
+        }))
+      check(new Set(list.map(x=>x.id)).size===list.length,'编制 ID 重复')
+      return list
+    }
+    const before=await status()
+    if(op==='formationStatus')return before
+    const item=one(before.filter(x=>x.id===a))
+    const target={chosen:a,region:item.name,kind:item.type}
+    if(op==='disband'){
+      check(item.canDisband&&b&&item.stamp===b&&c==='confirm'&&args.slice(3).every(x=>x==null),'解散须使用 disband ID 最新签名 confirm')
+      await once('formation_disband',target)
+      const after=await status()
+      check(after.length===before.length-1&&after.every(x=>x.id!==a&&before.some(y=>y.id===x.id)),'未确认解散，请核实编制，勿重试')
+      return {id:a,name:item.name,disbanded:true}
+    }
+    check(item.type==='fleet'&&['on','off'].includes(b)&&args.slice(3).every(x=>x==null),'用法 replaceShips 舰队ID on|off 签名')
+    if(item.replaceLostShips===(b==='on'))return {...item,changed:false}
+    check(item.canToggle&&c&&item.stamp===c,'请复查舰队状态和最新签名')
+    await once('replace_ships_'+b,target)
+    const after=one((await status()).filter(x=>x.id===a))
+    check(after.name===item.name&&after.replaceLostShips===(b==='on'),'未确认舰船替换策略，勿重试')
+    return {...after,changed:true}
+  }
+  if(op==='election'||op==='lobbies'){
+    check(args.every(x=>x==null),'此查询不接受操作参数')
+    const data=await read(op)
+    const [value]=header(data,op)
+    const sorted=(key,n,index)=>complete(rowsOf(data,key),numeric(n),key).sort((a,b)=>a[index]-b[index]).map((r,i)=>{
+      check(r[1]&&numeric(r[index])===i,key+' 序号或名称异常')
+      return r
+    })
+    if(op==='lobbies')return sorted('lobby',value,4).map(([,name,category,target,,score,members])=>{
+      check(category&&target,'游说团目标信息缺失')
+      return {name,category,target,appeasement:numeric(score),memberGroups:numeric(members)}
+    })
+    check(['0','1'].includes(value),'选举状态未知')
+    if(value==='0'){
+      check(data.length===1,'选举状态冲突')
+      return {enabled:false,parties:[]}
+    }
+    const [date,eligible,turnout,campaign,previous,n]=header(data,'election_poll')
+    check(date&&[campaign,previous].every(v=>['0','1'].includes(v)),'选举信息缺失')
+    const parties=sorted('poll_party',n,2).map(([,name,,share,voters])=>({
+      name,pollVotingPowerShare:numeric(share),pollVoters:numeric(voters)
+    }))
+    return {enabled:true,date,campaign:campaign==='1',hasPrevious:previous==='1',
+      eligibleVoters:numeric(eligible),turnout:numeric(turnout),parties,
+      ...parties.length&&parties.every(x=>!x.pollVotingPowerShare&&!x.pollVoters)
+        ?{pollWarning:'本期各党民调均为零，不能据此判断选举结果或支持度'}:{}}
+  }
   if(op==='work'){
     const status=async()=>({paused:(await get('work'))[0]==='1'})
     const before=await status()

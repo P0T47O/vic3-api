@@ -1,5 +1,7 @@
 import fs from 'node:fs'
 import {buildPlays} from './build-plays.mjs'
+import {buildTransfer} from './build-transfer.mjs'
+import {buildStraits} from './straits.mjs'
 import {buildOverseas} from './build-overseas.mjs'
 import {buildCombat} from './build-combat.mjs'
 import {buildCompanies} from './build-companies.mjs'
@@ -19,10 +21,25 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
     } }
   }`
   buildPlays({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,pick,integer})
+  buildTransfer({widgets,load,mod,rx,eq,and,once,flag,num,row,sgui,list,latch,integer})
+  buildStraits({widgets,list,rx,eq,and,flag,size,row,sgui,once})
   buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
   buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
   buildCompanies({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,loc})
   const country=keys=>keys.map(k=>'THIS.GetCountry.'+k)
+  const elections='AccessPlayer.HasElections',e='AccessPlayer.GetElection.',parties=e+'GetParties'
+  widgets.push(rx('election',null,sgui('election',[],{v_enabled:flag(elections)})),
+    rx('election',elections,row('election_poll',["SCOPE.GetFlagName('poll_date')"],
+      {poll_date:'MakeScopeFlag('+e+'GetDateFormatted)',v_eligible:num(e+'GetEligibleVoters'),v_rawTurnout:'MakeScopeValue('+e+'GetVoterTurnout)',
+        v_campaign:flag(e+'IsInCampaignPeriod'),v_previous:flag(e+'HasPreviousElection'),v_count:size(parties)})),
+    list('election',parties,rx('election',elections,row('poll_party',["SCOPE.GetFlagName('title')"],{
+      title:'MakeScopeFlag(Party.GetNameNoFormatting)',v_pos:num(pos),v_rawShare:'MakeScopeValue(Party.GetCurrentPollVotingPowerShare)',
+      v_voters:num('Party.GetCurrentPollNumVoters')})),and('TimeKeeper.IsPaused',elections)))
+  const lobbies='AccessPlayer.GetPoliticalLobbies'
+  widgets.push(rx('lobbies',null,sgui('lobbies',[],{v_count:size(lobbies)})),
+    list('lobbies',lobbies,rx('lobbies',null,row('lobby',["SCOPE.GetFlagName('title')","SCOPE.GetFlagName('category')","SCOPE.sCountry('target').GetTagName"],{
+      title:'MakeScopeFlag(PoliticalLobby.GetNameNoFormatting)',category:'MakeScopeFlag(PoliticalLobby.GetType.GetCategory)',
+      target:'PoliticalLobby.GetTargetCountry.MakeScope',v_pos:num(pos),v_score:num('PoliticalLobby.GetAppeasement'),v_members:size('PoliticalLobby.GetMembers')}))))
   const journals='AccessPlayer.AccessActiveJournalEntries',buttons='JournalEntry.GetScriptedButtons'
   const petition="EqualTo_string(JournalEntry.GetName,Localize('je_government_petition'))"
   const discard="EqualTo_string(ScriptedButton.GetName,Localize('je_government_petition_go_away_button'))"
@@ -179,6 +196,19 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
   const group=F+'GetEligibleGroups',unit=F+'GetSelectedUnitTypeForGroup(CombatUnitGroup.Self)'
   const canRecruit=and(unit+'.IsValid',F+'CanRecruitRegularUnit('+unit+')')
   const canConscript=and(unit+'.IsValid',F+'CanRecruitConscriptUnit('+unit+')')
+  const roster='formation_status',disband=F+'Disband',replace=F+'ToggleReplaceLostShips'
+  widgets.push(rx(roster,null,sgui(roster,['TimeKeeper.GetCurrentDate.GetString'],{v_armies:size(army),v_fleets:size(fleet)})))
+  for(const [type,model] of [['army',army],['fleet',fleet]]){
+    const selected=and(eq(F+'GetIDString','chosen'),eq(F+'GetNameNoFormatting','region'),eq("'"+type+"'",'kind'))
+    widgets.push(list(roster,model,rx(roster,null,row('roster_'+type,["SCOPE.GetFlagName('identity')",formation+'GetNameNoFormatting',
+      formation+'GetCurrentManpower',formation+'GetMaxManpower'],{identity:'MakeScopeFlag('+F+'GetIDString)',formation:F+'MakeScope',
+      v_disband:flag(valid(disband)),...type==='fleet'?{v_ships:num(F+'GetNumShips'),v_replace:flag(F+'ReplacesLostShips'),v_toggle:flag(valid(replace))}:{}}))),
+      list('formation_disband',model,once('formation_disband',disband,selected)))
+    if(type==='fleet')for(const state of ['on','off']){
+      const cmd='replace_ships_'+state
+      widgets.push(list(cmd,model,once(cmd,replace,and(selected,state==='on'?'Not(MilitaryFormation.ReplacesLostShips)':'MilitaryFormation.ReplacesLostShips'))))
+    }
+  }
   const unitScope={formation:F+'MakeScope'}
   widgets.push(rx('formations',null,sgui('formations',[],{v_army:size(army),v_fleet:size(fleet)})))
   for(const [key,model] of [['army',army],['fleet',fleet]]){

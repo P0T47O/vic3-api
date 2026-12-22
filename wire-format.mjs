@@ -12,6 +12,10 @@ export const channels={
 export const parameters={actor:'BEL',kind:'building_steel_mill',region:'瓦隆尼亚',tech:'railways',law:'law_free_trade',group:'lawgroup_trade_policy',token:'r0',index:'1',count:'0',event_id:'vle_sample.1',chosen:'__none__',
   goods:'烈酒',peer:'FRA',...Object.fromEntries(Array.from({length:12},(_,i)=>['label_'+i,'__none_'+i+'__']))}
 export const operations=[
+  'transfer_open','transfer_target','transfer_status','transfer_units','transfer_pick','transfer_move','transfer_audit',
+  'transfer_half','transfer_all','transfer_reset','transfer_close','transfer_confirm','transfer_ship','transfer_prompt',
+  'article_open','article_status','article_options','article_set','article_add','article_review',
+  'article_remove','article_close','article_dismiss','article_send',
   'fleet_unselect',
   'nationalize_quote','quote_open','quote_all','quote_close',
   'power_bloc','interaction_send',
@@ -23,7 +27,7 @@ export const operations=[
   'readiness','leaders','assign','unassign','provision','unitType','priority','raise',
   'casus','playStart','play','goals_open','goals','goals_type','addGoal','primary','sway_check','sway_open','sways','sways_type','sway',
   'seas','sea_target','fleet_select','missions','patrol','recall','theater','warScore','battles','orders','order_set','war_open','fronts','army_select','pin_front','deploy',
-  'seek','treaties','draft_check','draft_open','draft_close','draft','draft_add','draft_term','draft_remove','draft_send',
+  'formation_status','formation_disband','replace_ships_on','replace_ships_off','straits','strait_set','foreign_site','invest','election','lobbies','bankruptcy','cancel_invasion','leave_treaty','draft_bundle','seek','treaties','draft_check','draft_open','draft_close','draft','draft_add','draft_term','draft_remove','draft_send',
   'influence','countries','subjects','country','interests','actions','damage','stop_damaging',
   'diplomacy','proposals','proposal_accept','proposal_decline',
   'journal_live','journal_click',

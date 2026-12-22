@@ -97,7 +97,7 @@ function draft(id,offer=true){
   return rows
 }
 const readDraft=rows=>[{command:'draft',peer},rows]
-test('九种定向条款均能区分我方提供和要求对方提供，方向错误不给发送许可',()=>{
+test('十种定向条款均能区分我方提供和要求对方提供，方向错误不给发送许可',()=>{
   for(const id of clauses.slice(2)){
     const rows=draft(id)
     const offer=parseDraft(rows,peer),demand=parseDraft(draft(id,false),peer)
@@ -120,7 +120,7 @@ test('主动提供条款的添加、发送和移除传递相同方向，不复�
   const cleared=await run('draft',['remove',peer,result.stamp],open,[{command:'draft_remove',peer,kind},once],readDraft(empty))
   assert.equal(cleared.offers,0)
 })
-test('草案追加、改期和按方向移除逐项核实，拒绝过期签名和多条款发送',async()=>{
+test('草案追加、改期和按方向移除逐项核实，多条款发送逐组校验，拒绝过期签名',async()=>{
   const id='military_access',other='foreign_investment_rights',kind='offer_'+other
   const first=draft(id,false)
   first.push(['option_'+kind,peer,'1'])
@@ -135,7 +135,15 @@ test('草案追加、改期和按方向移除逐项核实，拒绝过期签名�
   assert.deepEqual(result.articles.map(x=>x.key),[id,kind])
   assert.equal(result.selected,undefined)
   assert.notEqual(result.stamp,stamp)
-  await assert.rejects(run('draft',['send',peer,result.stamp],readDraft(mixed)),/多条款/)
+  const sent=await run('draft',['send',peer,result.stamp],readDraft(mixed),
+    [{command:'draft_bundle',peer,count:'1825',label_0:'0010000000',label_1:'0001000000',label_2:'00',label_3:'2',label_4:'2',label_5:'1'},once])
+  assert.equal(sent.confirmed,false)
+  assert.deepEqual(sent.articles,result.articles)
+  for(const field of [9,10,11,12,13]){
+    const changed=structuredClone(mixed)
+    changed[0][field]=field===9?'0':'1'
+    await assert.rejects(run('draft',['send',peer,result.stamp],readDraft(changed)),/过期|不可用/)
+  }
   await assert.rejects(run('draft',['remove',peer,stamp,kind],readDraft(mixed)),/过期/)
   await assert.rejects(run('draft',['remove',peer,result.stamp],readDraft(mixed)),/完整 key/)
   const changed=structuredClone(mixed)
@@ -155,4 +163,150 @@ test('拒绝双向条款作为单边提供以及重复条款回执',()=>{
   rows[0][14]='2'
   assert.equal(parseDraft(rows,peer).stamp,undefined)
   assert.throws(()=>parseDraft(draft('alliance'),peer))
+})
+
+test('退出条约必须核对方向、签名和唯一回执，事后重查',async()=>{
+  const rows=[['treaties','1'],['agreement',COUNTRY,peer,'友好条约','0','0','1','0','0','0','1'],
+    ['article_mutual',COUNTRY,peer,'友好条约','同盟',COUNTRY,peer,'0']]
+  const before=[{command:'treaties'},rows],after=[{command:'treaties'},[['treaties','0']]]
+  const {stamp}= (await run('treaties',[],before)).items[0]
+  assert.ok(stamp)
+  const action=[{command:'leave_treaty',index:'1',kind:COUNTRY,peer,chosen:'友好条约'},once]
+  const args=['1',stamp]
+  await assert.rejects(run('leaveTreaty',['1','old'],before),/变化/)
+  const blocked=structuredClone(before)
+  blocked[1][1][6]='0'
+  await assert.rejects(run('leaveTreaty',args,blocked),/变化/)
+  assert.equal((await run('leaveTreaty',args,before,action,after)).confirmed,true)
+  assert.equal((await run('leaveTreaty',args,before,action,before)).confirmed,false)
+})
+test('仅允许取消本国唯一海军登陆，进度变化需重新确认',async()=>{
+  const data=[['invasions','1'],['inv_count','1'],['inv_operation',COUNTRY,peer,'加来','1','1','2','0.25','1']]
+  const before=[{command:'invasions'},data],action=[{command:'cancel_invasion',peer,region:'加来'},once]
+  const [{stamp}]=await run('invasions',[],before)
+  assert.ok(stamp)
+  const args=[peer,'加来',stamp]
+  const duplicate=structuredClone(before)
+  duplicate[1][1][1]='2'
+  duplicate[1].push(data[2])
+  await assert.rejects(run('cancelLanding',args,duplicate),/唯一/)
+  for(const [i,v] of [[1,peer],[4,'0'],[7,'0.3'],[8,'0']]){
+    const changed=structuredClone(before)
+    changed[1][2][i]=v
+    await assert.rejects(run('cancelLanding',args,changed),/唯一|变化/)
+  }
+  assert.equal((await run('cancelLanding',args,before,action,[{command:'invasions'},[['invasions','0']]])).confirmed,true)
+  assert.equal((await run('cancelLanding',args,before,action,before)).confirmed,false)
+})
+test('破产仅预览，绑定当前国家和令牌，截断时仍保留原版预测',async()=>{
+  const rows=[['bankruptcy','−1,234.50','12,345','0','1']]
+  rows.token='ra1'
+  rows.raw='VLERISK;ra1;'+COUNTRY+';vleBegin风险说明vleEnd;ra1;END'
+  const before=[{command:'bankruptcy'},rows]
+  assert.deepEqual(await run('bankruptcy',[],before),{previewOnly:true,canDeclare:false,recentBankruptcy:true,
+    predictedBalance:-1234.5,additionalRadicals:12345,stillInDeficit:true,description:'风险说明'})
+  rows.token='rb2'
+  assert.equal((await run('bankruptcy',[],before)).description,null)
+  await assert.rejects(run('bankruptcy',['confirm']),/仅预览/)
+})
+
+test('选举区分无选举、进行中和政党数据缺失，民调保留原始比例',async()=>{
+  const req={command:'election'}
+  assert.deepEqual(await run('election',[undefined,undefined],[req,[['election','0']]]),{enabled:false,parties:[]})
+  const poll=[['election','1'],['election_poll','1836.5.1','2,500','0.80','1','0','2'],
+    ['poll_party','乙','1','0.3','600'],['poll_party','甲','0','0.7','1400']]
+  const value=await run('election',[],[req,poll])
+  assert.equal(value.campaign,true)
+  assert.equal(value.eligibleVoters,2500)
+  assert.equal(value.pollWarning,undefined)
+  const quiet=structuredClone(poll)
+  quiet[1][4]='0'
+  for(const party of quiet.slice(2))party.splice(3,2,'0','0')
+  const outside=await run('election',[],[req,quiet])
+  assert.equal(outside.campaign,false)
+  assert.match(outside.pollWarning,/均为零/)
+  assert.deepEqual(value.parties[0],{name:'甲',pollVotingPowerShare:0.7,pollVoters:1400})
+  await assert.rejects(run('election',[],[req,poll.slice(0,-1)]),/不完整/)
+})
+test('游说团同名不合并，保留方向和满意度',async()=>{
+  const data=[['lobbies','2'],['lobby','甲','foreign_anti_country','PRU','1','-5','1'],
+    ['lobby','甲','foreign_pro_country','RUS','0','2','3']]
+  const result=await run('lobbies',[],[{command:'lobbies'},data])
+  assert.equal(result[0].target,'RUS')
+  assert.equal(result[1].appeasement,-5)
+})
+test('海外建设必须匹配所属国、州、建筑和原队列，仅核实追加一级',async()=>{
+  const region='加来',kind='building_coal_mine'
+  const req={command:'foreign_site',peer,region,kind}
+  const data=[['foreign_total','1836.1.1','1'],['foreign_site',peer,region,kind,'0','1'],['foreign_order',COUNTRY,region,kind,'0']]
+  const before=[req,data],args=[peer,region,'coal_mine']
+  const {stamp,queued}=await run('foreignSite',args,prepare,before)
+  assert.equal(queued,0)
+  assert.ok(stamp)
+  const action=[{command:'invest',peer,region,kind},once]
+  const after=structuredClone(data)
+  after[0][2]='2'
+  after.push(['foreign_order',peer,region,kind,'1'])
+  assert.equal((await run('invest',[...args,stamp],prepare,before,action,[req,after])).confirmed,true)
+  await assert.rejects(run('invest',[...args,stamp],prepare,[req,after]),/变化/)
+  after[3][1]=COUNTRY
+  assert.equal((await run('invest',[...args,stamp],prepare,before,action,[req,after])).confirmed,false)
+  data[1][1]=COUNTRY
+  await assert.rejects(run('invest',[...args,stamp],prepare,before),/不匹配/)
+})
+
+test('海峡只允许本国一侧的合法变更，旧签名、缺岸和结果未变均停止',async()=>{
+  const options=(n,active)=>Array.from({length:n},(_,i)=>[String(+(active===i)),'1']).flat()
+  const bank=(side,tag,toll)=>['strait_'+side,'7','甲岸',tag,...options(4,toll),...options(3,0),...options(3,0)]
+  const read=toll=>[{command:'straits'},[['straits','1'],['strait','7','海峡','1','0','0'],
+    bank('First',COUNTRY,toll),bank('Second',peer,2)]]
+  const [item]=await run('straits',[],read(0))
+  assert.equal(item.ourAccess,'Open')
+  assert.deepEqual(item.Second.toll.choices,[])
+  const args=['7','First','toll','LowTolls',item.stamp]
+  const change=[{command:'strait_set',chosen:'7',region:'甲岸',kind:'First_toll_LowTolls'},once]
+  await assert.rejects(run('straitSet',args,read(2)),/最新签名/)
+  await assert.rejects(run('straitSet',['7','Second',...args.slice(2)],read(0)),/最新签名/)
+  await assert.rejects(run('straitSet',args,read(0),change,read(0)),/勿重复/)
+  assert.equal((await run('straitSet',args,read(0),change,read(1))).confirmed,true)
+  // A shore can have no controller even when the state has an owner.
+  const status=read(0)
+  status[1][2].splice(4,0,'所有国家')
+  status[1][2].fill('0',-6)
+  status[1][3].splice(4,0,'非敌国')
+  const [withStatus]=await run('straits',[],status)
+  assert.equal(withStatus.First.allowedStatus,'所有国家')
+  assert.deepEqual(withStatus.First.allowed,{value:'All',choices:[]})
+  assert.equal(withStatus.Second.allowedStatus,'非敌国')
+  assert.equal(withStatus.First.toll.value,'NoTolls')
+  const uncontrolled=read(0)
+  uncontrolled[1][3][3]=''
+  const [partial]=await run('straits',[],uncontrolled)
+  assert.equal(partial.Second.controller,null)
+  assert.equal(partial.First.controller,COUNTRY)
+  assert.deepEqual(partial.Second.toll.choices,[])
+  await assert.rejects(run('straitSet',['7','Second','toll','LowTolls',partial.stamp],uncontrolled),/最新签名/)
+  const truncated=read(0)
+  truncated[1][3].pop()
+  await assert.rejects(run('straits',[],truncated),/不完整/)
+  const incomplete=read(0)
+  incomplete[1].pop()
+  await assert.rejects(run('straits',[],incomplete),/不完整/)
+})
+
+test('同名编队按 ID 定位，解散要求显式确认，替换策略幂等',async()=>{
+  const req={command:'formation_status'}
+  const roster=flag=>[req,[['formation_status','1836.1.1','1','1'],['roster_army','1','甲','100','200','1'],
+    ['roster_fleet','2','甲','100','200','1','3',flag,'1']]]
+  const before=roster('0'),after=roster('1')
+  const [army,fleet]=await run('formationStatus',[],before)
+  const args=['1',army.stamp,'confirm']
+  await assert.rejects(run('disband',args.slice(0,2),before),/confirm/)
+  await assert.rejects(run('disband',['2',army.stamp,'confirm'],before),/confirm/)
+  const action=[{command:'formation_disband',chosen:'1',region:'甲',kind:'army'},once]
+  await assert.rejects(run('disband',args,before,action,before),/勿重试/)
+  assert.equal((await run('disband',args,before,action,[req,[['formation_status','1836.1.1','0','1'],before[1][2]]])).disbanded,true)
+  const toggle=['2','on',fleet.stamp]
+  assert.equal((await run('replaceShips',toggle,before,[{command:'replace_ships_on',chosen:'2',region:'甲',kind:'fleet'},once],after)).changed,true)
+  assert.equal((await run('replaceShips',toggle,after)).changed,false)
 })

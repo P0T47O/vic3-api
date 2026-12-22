@@ -39,7 +39,7 @@ export function extend(commands,widgets,load,mod,amendments=[]){
     name = vle_ops_${op}_${serial++}
     trigger_when = "[${and(signal(op),safe,op==='idle'?null:eq('GetPlayer.GetTagName','actor'),cond)}]"
     on_start = "[${action}]"
-    ${last?'on_finish = "['+last+']"':''}
+    ${last?[].concat(last).map(call=>'on_finish = "['+call+']"').join('\n    '):''}
   }`
   const act=(op,action,cond)=>rx(op,and('IsValid('+action+')',cond),'Execute('+action+')',acted)
   // When a list mutates, the next identical item can take the selected slot.
@@ -229,6 +229,10 @@ export function extend(commands,widgets,load,mod,amendments=[]){
     actions.forEach((a,i)=>widgets.push(act(op+(i+1),a)))
     finance['v_'+op]=num(actions.reduceRight((x,a,i)=>'Select_int32(Not(IsValid('+a+')),'+integer(i+1)+','+x+')',integer(0)))
   }
+  const riskLog="debug_log = \"VLERISK;[Localize('vle_token')];[THIS.GetCountry.GetTagName];vleBegin[THIS.GetCountry.GetDeclareBankruptcyDesc]vleEnd;[Localize('vle_token')];END\""
+  widgets.push(rx('bankruptcy',null,sgui('bankruptcy',['THIS.GetCountry.GetPredictedBalanceFromBankruptcy|2',
+    'THIS.GetCountry.GetRadicalizationFromBankruptcy|0'],{v_valid:flag('IsValid(GetPlayer.DeclareBankruptcy)'),
+    v_recent:flag("GetPlayer.HasTimedModifier('declared_bankruptcy')")},'',true,riskLog)))
   widgets.push(rx('budget',null,sgui('budget',['PredictWeeklyIncome','GetWeeklyExpenses','PredictConsumptionTaxes','GetConstructionGoodsExpenses','PredictGovernmentWagesExpenses',"GetPowerIncome('bureaucracy')","GetPowerDelta('bureaucracy')",'GetGoldReserveRatio|5'].map(k=>'THIS.GetCountry.'+k),finance)))
   const taxes=sgui('law_tax',['PredictWeeklyIncome','GetWeeklyExpenses','GetPollTaxIncome','GetIncomeTaxIncome',
     'PredictDividendsTaxes','PredictConsumptionTaxes'].map(k=>'THIS.GetCountry.'+k+'|2').concat("THIS.GetCountry.GetActiveLawFromGroup('lawgroup_taxation').GetName"),{v_tax:finance.v_tax})
@@ -236,7 +240,7 @@ export function extend(commands,widgets,load,mod,amendments=[]){
     rx('bill',busy,taxes))
   buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,sgui,rx,act,acted,once,command,region,pick,load,mod})
   census({widgets,rx,sgui,flag,num,integer,and,command,region,loc,latch,eq})
-  buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,command,loc,latch,once})
+  buildTreaties({pick,widgets,load,mod,sgui,rx,and,eq,num,flag,integer,command,loc,latch,once,safe})
   buildDiplomacy({widgets,rx,sgui,flag,num,integer,and,command,once,eq,pick,loc,load,mod})
   const pm=policy({commands,widgets,loc,eq,integer,num,flag,and,sgui,rx,act,once,acted,grid,region,pick})
   const menu='gui/switch_production_method_menu.gui'

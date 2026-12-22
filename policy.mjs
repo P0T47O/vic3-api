@@ -1,9 +1,10 @@
-import {runTreaty} from './treaties.mjs'
+import {article} from './articles.mjs'
+import {runTreaty,parseDraft} from './treaties.mjs'
 import {foreignOps,foreignCommand} from './foreign.mjs'
 import {packet} from './wire-format.mjs'
 import {COUNTRY} from './country.mjs'
 import {foreignStatus,numeric,parseProposals} from './diplomacy.mjs'
-export const policyOps=['seek','treaties','draft',...foreignOps,'diplomacy','proposals','proposal','trade','consumption','tariff','subsidy','relations','improve','stop_improving','methods','pm','switch']
+export const policyOps=['article','leaveTreaty','seek','treaties','draft',...foreignOps,'diplomacy','proposals','proposal','trade','consumption','tariff','subsidy','relations','improve','stop_improving','methods','pm','switch']
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const levels=['none','low','high','max','subsidy_low','subsidy_high','subsidy_max']
 export function parseTrade(values){
@@ -26,7 +27,8 @@ function groupRows(rows,n){
   return sorted
 }
 export async function runPolicy(op,[a,b,c,d,...extra],{data,resolve,get,read,act,once}){
-  if(['seek','treaties','draft'].includes(op))return runTreaty(op,[a,b,c,d],{read,get,resolve,data})
+  if(op==='article')return article([a,b,c,d,...extra],{read,resolve,once,inspect:async peer=>parseDraft(await read('draft',{peer}),peer)})
+  if(['leaveTreaty','seek','treaties','draft'].includes(op))return runTreaty(op,[a,b,c,d,...extra],{read,get,resolve,data})
   if(foreignOps.includes(op)){
     check((c==null||['embargo','rivalry','interact'].includes(op))&&d==null&&extra.every(x=>x==null),'多余外交参数')
     return foreignCommand(op,[a,b,c],{read,get,resolve,act,once})

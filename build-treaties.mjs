@@ -1,5 +1,6 @@
+import {buildArticles} from './build-articles.mjs'
 import {clauses,mutual,terms} from './treaties.mjs'
-export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,command,loc,latch,once}){
+export function buildTreaties({pick,widgets,load,mod,sgui,rx,and,eq,num,flag,integer,command,loc,latch,once,safe}){
   const pos=num('PdxGuiWidget.GetIndexInDataModel')
   const size=model=>num('GetDataModelSize('+model+')')
   const text=expr=>'MakeScopeFlag('+expr+')'
@@ -17,13 +18,17 @@ export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,
   const labels=[tag('left'),tag('right'),field('title')]
   const treaties='AccessPlayer.GetInForceTreaties'
   const rows=[rx('treaties',null,sgui('agreement',labels,{...identity,v_pos:pos,v_days:num('Treaty.GetBindingDaysLeft'),
-    v_pending:flag('Treaty.IsBindingPeriodPending'),v_offers:size('Treaty.GetOffers'),v_demands:size('Treaty.GetDemands'),v_mutual:size('Treaty.GetMutualAgreements')},'',false))]
+    v_leave:flag("IsValid(Treaty.WithdrawFromTreaty)"),v_pending:flag('Treaty.IsBindingPeriodPending'),v_offers:size('Treaty.GetOffers'),v_demands:size('Treaty.GetDemands'),v_mutual:size('Treaty.GetMutualAgreements')},'',false))]
   for(const [k,model] of Object.entries({offers:'Offers',demands:'Demands',mutual:'MutualAgreements'})){
     const article=sgui('article_'+k,[...labels,field('article_name'),tag('source'),tag('target')],{...identity,
       article_name:text('Article.GetNameNoFormatting'),source:'Article.GetFirstOrSourceCountry.MakeScope',target:'Article.GetSecondOrTargetCountry.MakeScope',v_pos:pos},'',false)
     rows.push(grid('treaties','Treaty.Get'+model,rx('treaties',null,article)))
   }
   widgets.push(rx('treaties',null,sgui('treaties',[],{v_total:size(treaties)})),grid('treaties',treaties,rows.join('\n')))
+  widgets.push(grid('leave_treaty',treaties,once('leave_treaty','Treaty.WithdrawFromTreaty',and(
+    eq('Treaty.GetLeftCountry.GetTagName','kind'),eq('Treaty.GetRightCountry.GetTagName','peer'),
+    eq('Treaty.GetNameNoFormatting','chosen'),'Not(Treaty.IsBindingPeriodPending)',
+    'EqualTo_int32(Add_int32(PdxGuiWidget.GetIndexInDataModel,'+integer(1)+'),'+pick('index',32)+')'))))
   // Only country and article checks are meaningful without a populated draft.
   const origin="SCOPE.sCountry('vle_origin')",other='THIS.GetCountry'
   const bit=expr=>"Select_int32("+expr+","+integer(1)+","+integer(0)+")|0"
@@ -127,6 +132,8 @@ export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,
     const matchDays=and(requested,'EqualTo_int32(TreatyDraft.GetBindingDays,'+integer(days)+')')
     sameDays=sameDays?'Or('+sameDays+','+matchDays+')':matchDays
   }
+  // Check the complete set again in the game, including directions and group sizes.
+  const bundle=[]
   for(const [index,group] of ['Offers','Demands','MutualAgreements'].entries()){
     const pair=index===2,ours=index!==1,prefix=index===0?'offer_':''
     const src=ours?L:R,dst=ours?R:L
@@ -134,6 +141,11 @@ export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,
     const available=and(d+'CanIncludeArticleType('+args+')','ArticleType.IsAvailable('+src+','+dst+')',
       'Not(ArticleType.RequiresAnyInput)','Not('+d+'HasSelectedArticle(ArticleType.Self,'+src+'))')
     const exact=and(...empty.filter((_,i)=>i!==index),"EqualTo_int32(GetDataModelSize("+selected[index]+"),'(int32)1')")
+    const ids=clauses.filter(x=>mutual(x)===pair)
+    const bits=ids.map(id=>"Select_CString(TreatyDraft.HasSelectedArticle(GetArticleType('"+id+"'),"+src+"),'1','0')")
+    const join=xs=>xs.length===1?xs[0]:'Concatenate('+join(xs.slice(0,xs.length>>1))+','+join(xs.slice(xs.length>>1))+')'
+    bundle.push(eq(join(bits),'label_'+index),
+      'EqualTo_int32(Add_int32(GetDataModelSize('+selected[index]+'),'+integer(1)+'),'+pick('label_'+(index+3),ids.length+1)+')')
     const unavailable=[]
     const parts={draft:[],draft_add:[],draft_send:[],draft_remove:[]}
     for(const id of clauses.filter(x=>mutual(x)===pair)){
@@ -160,5 +172,7 @@ export function buildTreaties({widgets,load,mod,sgui,rx,and,eq,num,flag,integer,
       v_code:num(clauses.reduceRight((tail,id,i)=>"Select_int32(ArticleDraft.GetArticleType.HasType('"+id+"'),"+integer(i+1)+","+tail+")",integer(0)))},'',false)
     body.push(grid('draft',d+'GetSelected'+group,rx('draft',focus,article)))
   }
-  mod(panel,source.replace(anchor,()=>anchor+'\n'+body.join('\n')))
+  body.push(once('draft_bundle',send,and(focus,...plain,sameDays,...bundle)))
+  const patched=buildArticles({source,command,safe,body,load,mod,sgui,rx,and,eq,num,flag,integer,loc,latch,once,grid,focus,empty,plain,free,sameDays,L,R,selected})
+  mod(panel,patched.replace(anchor,()=>anchor+'\n'+body.join('\n')))
 }

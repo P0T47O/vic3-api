@@ -1,4 +1,5 @@
 import {blocks,options,reportBody,reportFile} from './panel-format.mjs'
+import {armKey,sessionKey} from './build-lab.mjs'
 const script=(name,method='IsValid')=>"GetScriptedGui('vle_ui_"+name+"')."+method+"(GuiScope.SetRoot(GetPlayer.MakeScope).End)"
 const state=(i,j)=>script(i+'_'+j)
 const exists=k=>"GetVariableSystem.Exists('vle_ui_"+k+"')"
@@ -10,7 +11,7 @@ export function censusPanel({widgets,rx}){
   widgets.push(rx('census',null,run('read')))
 }
 
-export function buildPanel({sgui,mod,visible}){
+export function buildPanel({sgui,mod,visible,lab=null}){
   // Read flags directly, without nesting GuiScope builders inside AddScope.
   const reads=options.map(([, ,choices],i)=>{
     const log=j=>`debug_log = "VLE5;[Localize('vle_token')];ui_slot;[THIS.GetCountry.GetTagName];${i};${j};!"`
@@ -69,9 +70,11 @@ export function buildPanel({sgui,mod,visible}){
   const summary=[box(34,111,626,29,'vle_digest_period','small'),
     scroll('story',['vle_digest_coverage',...Array.from({length:8},(_,i)=>'vle_digest_stat'+i),key('#gold 历届大事记#!')])]
   const log=[box(34,111,626,29,'vle_digest_archive','small'),scroll('ledger')]
+  const lock=lab?[armKey(lab),sessionKey(lab)].map(id=>"GetVariableSystem.Clear('"+id+"')"):[]
   const top=[
-    box(32,16,500,38,'#bold 执政手册#!','large'),
-    btn(573,15,82,'关闭',[clear('open')]),
+    box(32,16,lab?190:500,38,'#bold 执政手册#!','large'),
+    ...lab?labButtons():[],
+    btn(573,15,82,'关闭',[...lock,clear('open')]),
     btn(30,65,196,'执政设置',[clear('reports'),clear('ledger')],'enabled = "['+reports+']"'),
     btn(241,65,196,'决策档案',[set('reports'),set('ledger')],'enabled = "[Not(And('+reports+','+ledger+'))]"'),
     btn(452,65,201,'四年简报',[set('reports'),clear('ledger')],'enabled = "[Not(And('+reports+',Not('+ledger+')))]"'),
@@ -83,8 +86,22 @@ export function buildPanel({sgui,mod,visible}){
         box(34,550,626,24,'本地缓存，按快照日期归档。切换存档后请等待同步。','small')])
     ])
   ]
+  function labButtons(){
+    const id=armKey(lab),armed="GetVariableSystem.Exists('"+id+"')"
+    const session="GetVariableSystem.Exists('"+sessionKey(lab)+"')"
+    const tip=key('仅测试副本 · 连续授权允许本次暂停期间多次操作。关闭手册或走时即锁定。换国 '+(lab.tag.join('、')||'无')+'。科技 '+(lab.tech.join('、')||'无'))
+    const attr=' tooltip = "'+tip+'" '
+    const available=attr+show('And(InDebugMode,Not(Or('+armed+','+session+')))')+' enabled = "[And(TimeKeeper.IsPaused,EqualTo_string(Localize(\'vle_command\'),\'idle\'))]"'
+    return [
+      btn(225,15,150,'允许一次测试操作',["GetVariableSystem.Set('"+id+"','yes')"],available),
+      btn(383,15,176,'本次暂停连续授权',["GetVariableSystem.Set('"+sessionKey(lab)+"','yes')"],available),
+      btn(225,15,334,'#red 单次授权 · 点击锁定#!',lock,attr+show(armed)),
+      btn(225,15,334,'#red 连续测试中 · 点击锁定#!',lock,attr+show(session))
+    ]
+  }
   const body='button = { name = vle_manual_button parentanchor = hcenter '+pos(0,88,120,32)+
     ' using = default_button using = fontsize_medium text = "'+key('执政手册')+'" '+show(visible)+
+    lock.map(action=>' onclick = "['+action+']"').join('')+
     ' onclick = "[GetVariableSystem.Toggle(\'vle_ui_open\')]" }\n'+
     'widget = { name = vle_manual_window parentanchor = center size = { 686 590 } '+show('And('+visible+','+exists('open')+')')+
     ' background = { using = default_background }\n'+top.join('\n')+'\n}'

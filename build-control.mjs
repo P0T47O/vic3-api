@@ -9,7 +9,7 @@ function inject(source,anchor,addition){
   return source.replace(anchor,()=>anchor+'\n'+addition)
 }
 
-export function buildControl(load,mod,events=[],amendments=[]){
+export function buildControl(load,mod,events=[],amendments=[],lab=null){
   wireState.i=0
   for(const [channel,file] of Object.entries(channels))mod(file,packet(channel,'idle'))
   const profile=load('input_profile/default.profile')
@@ -94,9 +94,9 @@ export function buildControl(load,mod,events=[],amendments=[]){
       wireState('commit','And(And(TimeKeeper.IsPaused,'+ready+'),IsValid('+queue+'))','Execute('+queue+')',script('ready_'+name))+'\n  }')
   }
   ogasWidgets({sgui,script,widgets})
-  const eventOps=extend(commands,widgets,load,mod,amendments)
+  const eventOps=extend(commands,widgets,load,mod,amendments,lab)
   const visible='And(Not(GameHasMultiplePlayers), And(GetPlayer.IsValid,Not(IsPauseMenuShown)))'
-  const manual=buildPanel({sgui,mod,visible})
+  const manual=buildPanel({sgui,mod,visible,lab})
   mod('common/scripted_guis/vle_controls.txt',commands.join('\n'))
   mod('common/scripted_effects/vle_control_effects.txt',`
 vle_ack = {

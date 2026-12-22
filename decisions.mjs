@@ -24,6 +24,7 @@ export function inheritReason(execute,why){
   return (op,...args)=>op==='options'||splitWhy(args).why?execute(op,...args):execute(op,...args,'--why',why)
 }
 const titles={
+  decision:'执行国家决议',movement:'调整政治运动',formNation:'成立国家',unifySupport:'调整统一支持',
   interact:'外交互动',
   embargo:'禁运',rivalry:'宿敌关系',expelDiplomats:'驱逐外交官',
   createCompany:'成立公司',removeCompany:'解散公司',charter:'调整公司授权',
@@ -41,6 +42,7 @@ const titles={
   mobilize:'动员',demobilize:'复员',recruit:'扩编',supply:'补给船投入',ship:'造舰',choose:'事件选择',select:'事件选择'
 }
 export function isDecision(op,args=[]){
+  if(op==='decision'||op==='movement')return args[1]!=null
   if(op==='transfer')return args[0]==='confirm'
   if(op==='article')return ['send','add','remove'].includes(args[0])
   if(op==='charter')return !!args[['investment','trade'].includes(args[2])?3:4]
@@ -90,6 +92,10 @@ export function decisionRecord(op,args,meta,result={},error){
   const entry={op,args:params,status,date,event:event?.id,changed,added,removed,closed,label,next,warning,
     confirmed,attempted,why:meta.why,error,title:meta.title,index:op==='select'?result?.index:undefined}
   if(isDecision(op,params))entry.description=describe(entry)
+  if(['decision','movement','formNation','unifySupport'].includes(op)){
+    entry.args=params.slice(0,op==='unifySupport'?3:op==='movement'?2:1)
+    entry.description=[titles[op],result.name??params[0],...entry.args.slice(1)].join(' ')
+  }
   if(op==='transfer'&&result.preview){
     const {left,right}=result.preview
     entry.description='调动编队 '+left.name+' → '+(result.target?.name||right.name||'新编队')+'（预览 '+left.count+' / '+right.count+'）'

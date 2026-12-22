@@ -5,6 +5,7 @@ import { journalEffect } from './build-journal.mjs'
 import {ogasTriggers} from './build-ogas.mjs'
 import { calendarEffects } from './turn-calendar.mjs'
 import { buildControl } from './build-control.mjs'
+import {labConfig} from './build-lab.mjs'
 import { indexEvents } from './event-index.mjs'
 import { domains } from './domains.mjs'
 import { indexEffects,writeEffects } from './effect-index.mjs'
@@ -12,9 +13,13 @@ import {traceCopies,traceFiles} from './event-trace.mjs'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
 const stage=process.argv.includes('--stage')
+const devArgs=process.argv.slice(2).filter(x=>x.startsWith('--dev-'))
+if(stage&&devArgs.length)throw Error('发布构建不能包含测试指令')
 const here=stage?path.join(root,'stage',process.argv.includes('--event-trace')?'':'standard'):root
 if(!stage&&fs.existsSync(path.join(root,'wire.lock')))throw Error('通道正在使用，暂不生成模组')
 fs.mkdirSync(here,{recursive:true})
+const labFile=path.join(here,'.vic3-lab.json')
+if(fs.existsSync(labFile))fs.writeFileSync(labFile,'null\n')
 const game = process.argv.slice(2).find(x=>!x.startsWith('--')) || String.raw`C:\Program Files (x86)\Steam\steamapps\common\Victoria 3\game`
 const load = p => fs.readFileSync(path.join(game,p),'utf8').replace(/^\uFEFF/, '')
 const names = new Map(Array.from(load('localization/simp_chinese/goods_l_simp_chinese.yml')
@@ -41,7 +46,7 @@ else if(traceFiles.some(f=>fs.existsSync(path.join(here,'vic3_local_economy',f))
   throw Error('输出目录已有事件追踪副本。请使用 --event-trace 更新，或先移走这两个副本再生成普通版')
 mod('LICENSE',fs.readFileSync(path.join(root,'LICENSE'),'utf8'))
 mod('.metadata/metadata.json', JSON.stringify({
-  name:'Victoria 3 Local Economy', id:'vic3_local_economy', version:'0.19.8',
+  name:devArgs.length?'Vic3 API [TEST ONLY]':'Victoria 3 Local Economy', id:'vic3_local_economy', version:'0.20.2',
   supported_game_version:'1.15.*', short_description:'Single player local market snapshots',
   tags:[],relationships:[],game_custom_data:{multiplayer_synchronized:true}
 },null,2))
@@ -220,6 +225,7 @@ for(const [lang,strings] of [
   mod('localization/'+lang+'/vle_turn_l_'+lang+'.yml','l_'+lang+':\n'+keys.map((k,i)=>' '+k+': "' +(strings[i]??strings[1])+'"').join('\n'))
 }
 domains(game,load,here)
+const lab=devArgs.length?labConfig(devArgs,JSON.parse(fs.readFileSync(path.join(here,'domains.json'),'utf8'))):null
 const effectIndex=indexEffects(game,load)
 writeEffects(here,effectIndex)
 const events=indexEvents(game,load)
@@ -251,7 +257,11 @@ for(const lang of ['simp_chinese','english'])mod('localization/'+lang+'/vle_samp
 events['vle_sample.1']={...events['vle_check.1'],title:'外部命令测试'}
 events['vle_turn.1']={title:'旧版回合报告',options:[{letter:'a',label:'结束计时，返回游戏',hints:[]},{letter:'b',label:'再安排一个月后的报告',hints:[]}]}
 fs.writeFileSync(path.join(here,'events.json'),JSON.stringify(events))
-buildControl(load,mod,Object.keys(events),Object.keys(effectIndex.amendments))
+buildControl(load,mod,Object.keys(events),Object.keys(effectIndex.amendments),lab)
+if(lab){
+  fs.writeFileSync(labFile,JSON.stringify(lab))
+  console.warn('仅限单人测试副本，禁止发布。测试范围',lab.tag,lab.tech)
+}
 console.log('本地事件索引',Object.keys(events).length)
 console.log('已生成本地模组，市场商品数',ids.length,path.join(here,'vic3_local_economy'))
 

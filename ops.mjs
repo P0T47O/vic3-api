@@ -6,6 +6,7 @@ import {policyOps,runPolicy} from './policy.mjs'
 const data=JSON.parse(fs.readFileSync(new URL('./domains.json',import.meta.url)))
 import {playOps,plays} from './plays.mjs'
 import {transfer} from './transfer.mjs'
+import {nationalOps,national} from './nation.mjs'
 import {straits} from './straits.mjs'
 import {overseasOps,overseas} from './overseas.mjs'
 import {standDown} from './stand-down.mjs'
@@ -20,7 +21,7 @@ import {numeric as nativeNumber} from './diplomacy.mjs'
 import {attachTooltips,cleanText as nativeText} from './event-tooltip.mjs'
 import {reserveLevel} from './treasury.mjs'
 let events
-export const supported=['transfer','straits','straitSet',...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','bankruptcy','budget','tax','wage','options','select']
+export const supported=[...nationalOps,'transfer','straits','straitSet',...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','bankruptcy','budget','tax','wage','options','select']
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const plain=s=>s.replace(/\x15(?:!|[^\s\x15]+\s?)/g,'').trim()
 const lawByName=(name,group)=>{
@@ -143,6 +144,7 @@ export async function runOps(op,args,exchange){
     check(result!=='deploy_blocked','游戏当前不允许将所选军团派往该前线，未发出派遣命令')
     check(result==='once','未收到唯一执行回执，请先复核，勿重复操作')
   }
+  if(nationalOps.includes(op))return national(op,args,{read,once,countries:data.country})
   if(op==='transfer')return transfer(args,{read,once,roster:()=>runOps('formationStatus',[],exchange),
     theater:()=>runOps('theater',[],exchange)})
   if(op==='straits'||op==='straitSet')return straits(op,args,{read,once})

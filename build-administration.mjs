@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import {buildPlays} from './build-plays.mjs'
 import {buildTransfer} from './build-transfer.mjs'
+import {buildNation} from './build-nation.mjs'
 import {buildStraits} from './straits.mjs'
 import {buildOverseas} from './build-overseas.mjs'
 import {buildCombat} from './build-combat.mjs'
@@ -22,6 +23,7 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
   }`
   buildPlays({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,pick,integer})
   buildTransfer({widgets,load,mod,rx,eq,and,once,flag,num,row,sgui,list,latch,integer})
+  buildNation({widgets,rx,sgui,list,once,eq,flag,num,and,loc})
   buildStraits({widgets,list,rx,eq,and,flag,size,row,sgui,once})
   buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
   buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})

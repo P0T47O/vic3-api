@@ -12,6 +12,8 @@ export const channels={
 export const parameters={actor:'BEL',kind:'building_steel_mill',region:'瓦隆尼亚',tech:'railways',law:'law_free_trade',group:'lawgroup_trade_policy',token:'r0',index:'1',count:'0',event_id:'vle_sample.1',chosen:'__none__',
   goods:'烈酒',peer:'FRA',...Object.fromEntries(Array.from({length:12},(_,i)=>['label_'+i,'__none_'+i+'__']))}
 export const operations=[
+  'national_list','national_detail','national_take','campaigns','campaign_detail',
+  'bolster_on','bolster_off','suppress_on','suppress_off','nation_list','nation_detail','nation_form','unify_on','unify_off',
   'transfer_open','transfer_target','transfer_status','transfer_units','transfer_pick','transfer_move','transfer_audit',
   'transfer_half','transfer_all','transfer_reset','transfer_close','transfer_confirm','transfer_ship','transfer_prompt',
   'article_open','article_status','article_options','article_set','article_add','article_review',

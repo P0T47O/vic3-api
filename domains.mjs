@@ -6,7 +6,7 @@ export function domains(game,load,out){
     return fs.readdirSync(path.join(game,dir),{recursive:true}).filter(f=>f.endsWith(ext)).map(f=>path.join(dir,f))
   }
   for(const f of files('localization/simp_chinese','.yml')){
-    for(const [,k,v] of load(f).matchAll(/^[ \t]*(\w+):\d*\s*"([^"]+)"/gm))names.set(k,v)
+    for(const [,k,v] of load(f).matchAll(/^[ \t]*(\w+(?:-\w+)*):\d*\s*"([^"]+)"/gm))names.set(k,v)
   }
   const label=k=>{
     let value=names.get(k)??k
@@ -27,7 +27,7 @@ export function domains(game,load,out){
   }
   for(const [type,dir] of Object.entries({building:'buildings',tech:'technology/technologies',law:'laws'})){
     for(const f of files('common/'+dir,'.txt')){
-      for(const [,id,body] of load(f).replace(/#[^\n]*/g,'').matchAll(/^(\w+)\s*=\s*\{([\s\S]*?)^\}/gm)){
+      for(const [,id,body] of load(f).replace(/#[^\n]*/g,'').matchAll(/^(\w+(?:-\w+)*)\s*=\s*\{([\s\S]*?)^\}/gm)){
         const group=body.match(/\bgroup\s*=\s*(lawgroup_\w+)/)?.[1]
         const category=body.match(/\bcategory\s*=\s*(\w+)/)?.[1]
         if(type==='law'&&(!id.startsWith('law_')||!group)||type==='tech'&&!category||type==='building'&&!id.startsWith('building_'))continue

@@ -1,4 +1,5 @@
 import {roster} from './agitators.mjs'
+import {nationalSnapshot} from './national-notices.mjs'
 import {journalAlert} from './journal.mjs'
 import {reserveLevel,treasuryAlerts} from './treasury.mjs'
 import {foreignStatus} from './diplomacy.mjs'
@@ -72,8 +73,8 @@ function finishCensus(rows,s,header,states,index,factions){
   const meta=rowsOf(rows,'census_meta')[0]
   const authorityNet=meta?.[1]!=null?round(numeric(meta[1])):undefined
   const researchQueued=meta?.[2]!=null?numeric(meta[2]):undefined
-  const panel=parsePanel(rows)
-  return {...s,...panel?{panel}:{},agitators:roster(rows),states,sites:[...index.values()],factions,research:plain(research),...researchQueued!=null?{researchQueued}:{},diplomacy,
+  const panel=parsePanel(rows),national=nationalSnapshot(rows)
+  return {...s,...national?{national}:{},...panel?{panel}:{},agitators:roster(rows),states,sites:[...index.values()],factions,research:plain(research),...researchQueued!=null?{researchQueued}:{},diplomacy,
     budget:{...reserveLevel(meta?.[3]),...bureaucracy(...header.slice(5,-2)),...authorityNet!=null?{authorityNet}:{},income:round(numeric(income)),expenses:round(numeric(cost)),construction:round(numeric(construction)),
       weekly:round(numeric(income)-numeric(cost))}}
 }

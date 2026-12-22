@@ -1,4 +1,5 @@
 import {agitatorCommand,invitations} from './agitators.mjs'
+import {nationalReport} from './national-notices.mjs'
 import {guard,decode,decodePolitics,flows,economy,industry,opportunities,politics,alerts} from './analysis.mjs'
 import {resolve} from './ops.mjs'
 import {eventTitle} from './events.mjs'
@@ -124,9 +125,10 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
     return readFlows({kind,region})
   }
   const notices=invitations()
-  let prior,earlier,run
+  let prior,earlier,run,national
   async function scan(){
     const snapshot=decode(await send({command:'census'}))
+    national=snapshot.national
     const saved=history(db=>db.save(snapshot))
     if(op==='auto'){
       guard(run==null||run===saved.run,'存档已变化')
@@ -139,7 +141,10 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
   }
   if(op==='auto'){
     const result=await autoRun(bounded(a,24,3),{scan,pending,mode:b,journalWarnings:()=>history(db=>db.journalWarnings(run,true)),getEarlier:()=>earlier,step:()=>execute('step','start',120)})
-    if(['attention','limit'].includes(result.status))Object.assign(result,notices.report(p=>history(db=>db.remember(run,p))))
+    if(['attention','limit'].includes(result.status)){
+      const save=p=>history(db=>db.remember(run,p))
+      Object.assign(result,notices.report(save),nationalReport(national,history(db=>db.memory(run).nationalBaseline),save))
+    }
     return result
   }
   if(op==='politics'){

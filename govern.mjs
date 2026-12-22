@@ -1,4 +1,5 @@
 import {invitations} from './agitators.mjs'
+import {nationalReport} from './national-notices.mjs'
 import {calendar,settings,defaults,blocker,urgent,details} from './agenda.mjs'
 import {alerts,decode,guard} from './analysis.mjs'
 import {dateKey} from './history.mjs'
@@ -60,7 +61,8 @@ export async function stewardPlan(op,args,{history,execute,send,heldStep,continu
     log:(s,data)=>history(db=>db.note(run,s.date,data))
   }
   const notices=invitations()
-  const reportInvitations=()=>notices.report(store.update)
+  const reportInvitations=()=>({...notices.report(store.update),
+    ...nationalReport(current.national,store.read().nationalBaseline,store.update)})
   async function scan(){
     const s=await survey()
     guard(s.country===state.country&&(first||s.date===state.date),'调查国家或日期已改变')

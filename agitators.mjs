@@ -1,3 +1,4 @@
+import {nationalSnapshot} from './national-notices.mjs'
 const key=p=>JSON.stringify([p.name,p.ideology])
 
 export function roster(rows){
@@ -15,8 +16,9 @@ export function roster(rows){
 
 export async function agitatorCommand(op,args,send){
   const read=async()=>{
-    const data=roster(await send({command:'agitators'}))
+    const rows=await send({command:'agitators'}),data=roster(rows)
     if(!data||data.unavailable)throw Error(data?.unavailable??'需要 0.10.3 模组的鼓动者回执')
+    Object.defineProperty(data,'national',{value:nationalSnapshot(rows)})
     return data
   }
   if(op==='agitators')return read()

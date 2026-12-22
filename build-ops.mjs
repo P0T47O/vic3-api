@@ -1,10 +1,11 @@
 import {buildTreaties} from './build-treaties.mjs'
+import {buildLab} from './build-lab.mjs'
 import {policy} from './build-policy.mjs'
 import {census} from './build-census.mjs'
 import {buildAdministration} from './build-administration.mjs'
 import {buildDiplomacy} from './build-diplomacy.mjs'
 import {tooltipWidget} from './event-tooltip.mjs'
-export function extend(commands,widgets,load,mod,amendments=[]){
+export function extend(commands,widgets,load,mod,amendments=[],lab=null){
   const loc=k=>"Localize('vle_"+k+"')"
   const player='GuiScope.SetRoot(GetPlayer.MakeScope)'
   const safe="And(Not(GameHasMultiplePlayers),And(Not(IsPauseMenuShown),And(TimeKeeper.IsPaused,GetScriptedGui('vle_bel').IsValid("+player+".End))))"
@@ -16,7 +17,7 @@ export function extend(commands,widgets,load,mod,amendments=[]){
   const flag=v=>num("Select_int32("+v+",'(int32)1','(int32)0')")
   const eq=(x,k)=>'EqualTo_string('+x+','+loc(k)+')'
   const receivers=new Set()
-  const sgui=(name,fields=[],scopes={},valid='',flush=true,before='')=>{
+  const sgui=(name,fields=[],scopes={},valid='',flush=true,before='',after='')=>{
     if(receivers.has(name))throw Error('重复的游戏脚本名 vle_ops_'+name)
     receivers.add(name)
     const keys=Object.keys(scopes)
@@ -28,7 +29,7 @@ export function extend(commands,widgets,load,mod,amendments=[]){
   effect = {
     ${before}
     debug_log = "VLE5;[Localize('vle_token')];${name};[THIS.GetCountry.GetTagName];${text};!"
-    ${flush?'vle_flush = yes':''}
+    ${flush?'vle_flush = yes':''}${after?'\n    '+after:''}
   }
 }`)
     return "GetScriptedGui('vle_ops_"+name+"').Execute("+player+keys.map(k=>".AddScope('"+k+"',"+scopes[k]+")").join('')+".End)"
@@ -41,6 +42,7 @@ export function extend(commands,widgets,load,mod,amendments=[]){
     on_start = "[${action}]"
     ${last?[].concat(last).map(call=>'on_finish = "['+call+']"').join('\n    '):''}
   }`
+  buildLab(lab,{widgets,sgui,rx,eq,flag,and})
   const act=(op,action,cond)=>rx(op,and('IsValid('+action+')',cond),'Execute('+action+')',acted)
   // When a list mutates, the next identical item can take the selected slot.
   // Consume this pulse before dispatch. Only the idle transition releases it.

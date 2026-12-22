@@ -10,6 +10,7 @@ import {eventRows,eventTitle} from './events.mjs'
 import {splitWhy,inheritReason,decisionRecord,isDecision} from './decisions.mjs'
 import {session} from './session.mjs'
 import {invitations} from './agitators.mjs'
+import {nationalReport} from './national-notices.mjs'
 import {details,resolveBatch} from './agenda.mjs'
 import {randomBytes} from 'node:crypto'
 import {supported,runOps,inspectScripts} from './ops.mjs'
@@ -81,7 +82,7 @@ export async function pulse(kind,op,{file=logPath(),folder=root,timeout=wireTime
     const until=Date.now()+timeout
     while(Date.now()<until){
       await sleep(60)
-      if(read().some(r=>r.op==='idle'&&r.country===COUNTRY)){reset=true;break}
+      if(read().some(r=>r.op==='idle'&&r.country===(op==='probe'?result?.country:COUNTRY))){reset=true;break}
     }
   }
   if(!result&&!direct.includes(op))throw Error(kind+' 未收到 '+op+' 回执，指令文件已复位，不自动重试')
@@ -97,11 +98,14 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
   const set=writer('loc',folder),token='r'+randomBytes(6).toString('hex')
   const rows=[]
   const launch=['run_turn','run_batch'].includes(request.command)
+  const identityChange=['nation_form','national_take','lab_tag'].includes(request.command)
+  const identityReceipt=()=>identityChange&&rows.length===1&&rows[0][0]===(request.command==='lab_tag'?'lab_tag_'+request.chosen:'once')
+  const nativeDetail=['national_detail','campaign_detail','nation_detail'].includes(request.command)
   const capture=['census','politics_scan'].includes(request.command)?new Reader(file):null
   let reset=false,launched=false
   let raw=''
   const read=checkpoint(file,(data,chunk)=>{
-    if(['options','bankruptcy','journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command)&&raw.length<2097152)raw+=chunk
+    if((nativeDetail||['options','bankruptcy','journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command))&&raw.length<2097152)raw+=chunk
     if(capture)for(const line of data.split('\n').slice(0,-1))if(line.includes('VLE1;'))capture.line(line)
     if(request.command==='inbox')for(const e of eventRows(data)){
       if(e.mode===1&&e.country===COUNTRY&&e.paused)rows.push(['popup',e.id,e.count,e.date,e.daysLeft,e.canResume])
@@ -109,7 +113,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
     for(const [,key,op,body] of data.matchAll(new RegExp('VLE5;(\\w+);(\\w+);'+COUNTRY+';([^\\r\\n]*?);!\\r?\\n','g')))
       if(key===token)rows.push([op,...body.split(';')])
     for(const r of receipts(data)){
-      if(r.country===COUNTRY&&r.op==='idle')reset=true
+      if(r.op==='idle'&&(r.country===COUNTRY||identityReceipt()&&(request.command!=='lab_tag'||r.country===request.chosen)))reset=true
       if(r.country===COUNTRY&&r.op==='launched')launched=true
     }
     return []
@@ -118,7 +122,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
     set({...request,token,actor:COUNTRY})
     const until=Date.now()+timeout
     while(Date.now()<until&&!rows.length){await sleep(50);read()}
-    if(rows.length&&rows[0][0]!=='acted')await sleep(['transfer_status','transfer_units','transfer_audit','article_status','article_options','article_review','formation_status','straits','foreign_site','election','lobbies','colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
+    if(rows.length&&rows[0][0]!=='acted')await sleep(['national_list','national_detail','campaigns','campaign_detail','nation_list','nation_detail','transfer_status','transfer_units','transfer_audit','article_status','article_options','article_review','formation_status','straits','foreign_site','election','lobbies','colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
     read()
     reset=false
   }finally{set('idle')}
@@ -131,6 +135,10 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
     rows.header=eventHeader(raw,token,COUNTRY,request.event_id)
   }
   if(['bankruptcy','journal_live','proposals','actions','draft','ownership','companies','company_candidates','charters','interests','nationalize_quote'].includes(request.command)){rows.raw=raw;rows.token=token}
+  if(nativeDetail){rows.raw=raw;rows.token=token}
+  if(identityReceipt()){
+    try{rows.player=await pulse('loc','probe',{file,folder,timeout})}catch{rows.player=null}
+  }
   if(capture){
     if(capture.problem||capture.pending||capture.last?.reason!=='manual')throw Error(capture.problem??'本次经济快照不完整')
     rows.snapshot=capture.last
@@ -186,7 +194,7 @@ export function createWire(kind='loc',file=logPath(),opts={}){
       const data=decisionRecord(op,args,meta,result,error)
       db.recordAction(anchor??db.actionAnchor(COUNTRY),data)
     })
-    const record=(['transfer','article','incorporate','privatize','nationalize','createCompany','removeCompany','charter','embargo','rivalry','expelDiplomats','interact'].includes(op)&&isDecision(op,args))||['step','finish','choose','expand','downsize','top','bottom','drop','research','enqueue','dequeue',
+    const record=(['decision','movement','formNation','unifySupport','transfer','article','incorporate','privatize','nationalize','createCompany','removeCompany','charter','embargo','rivalry','expelDiplomats','interact'].includes(op)&&isDecision(op,args))||['step','finish','choose','expand','downsize','top','bottom','drop','research','enqueue','dequeue',
       'enact','withdraw','tax','wage','select','consumption','tariff','subsidy','improve','stop_improving','damage','stop_damaging','switch',
       'disband','replaceShips','invest','straitSet','leaveTreaty','cancelLanding','colonize','conquer','invade','colony','standDown','peace','assign','unassign','provision','unitType','priority','raise','playStart','addGoal','primary','sway','deploy','order','patrol','recall','draft','decree','institution','invite','subsidize','petition','journalClick','proposal','work','cabinet','mobilize','demobilize','recruit','upgradeUnit','supply','ship'].includes(op)
     let result
@@ -314,7 +322,8 @@ export function createWire(kind='loc',file=logPath(),opts={}){
             if(row?.s.country!==COUNTRY||row.s.date!==result.date)return
             const list=invitations()
             list.observe({agitators,date:result.date},db.memory(row.run).inviteableKeys)
-            Object.assign(result,list.report(p=>db.remember(row.run,p)))
+            const save=p=>db.remember(row.run,p)
+            Object.assign(result,list.report(save),nationalReport(agitators.national,db.memory(row.run).nationalBaseline,save))
           })
         }catch(e){result.agitatorsWarning=e.message}
       }
@@ -326,7 +335,7 @@ export function createWire(kind='loc',file=logPath(),opts={}){
           })
         }catch(e){result.reportError=e.message}
       }
-      if(['recap','step','finish','brief','govern','schedule','economy','batch','resolve','strategy','auto'].includes(args[0])||isDecision(args[0],args.slice(1))){
+      if(!result?.tagChanged&&(['recap','step','finish','brief','govern','schedule','economy','batch','resolve','strategy','auto'].includes(args[0])||isDecision(args[0],args.slice(1)))){
         try{withHistory(db=>{
           const run=publishPanel(db,opts.folder??root,COUNTRY)
           if(run&&['brief','govern','step','finish','auto','recap'].includes(args[0])){
@@ -354,6 +363,10 @@ export function formatCliOutput(op,result,extra,more=[]){
   if(op==='options'&&result.count)return eventOutput(result,extra,more[0])
   const full=[extra,...more].includes('--full')
   if(full||!result||typeof result!=='object')return result
+  if(op==='nation'&&result.states){
+    const {states,...summary}=result
+    return {...summary,totalRegions:states.length,uncontrolled:states.filter(s=>!s.controlled).map(s=>s.name)}
+  }
   if(op==='law'&&result.details){
     const {modifiers,currentModifiers,taxRates,...details}=result.details
     return {...result,details}

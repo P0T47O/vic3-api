@@ -2,6 +2,22 @@
 
 在客户端目录执行。先按 [部署说明](DEPLOY.md) 设置国家标签和日志路径。执政时优先参考 [GOVERN.md](GOVERN.md)。
 
+## 国家决议、政治运动和统一
+
+以下省略 `node wire.mjs`。请使用同一版本的客户端与模组（0.20.0 或更高）。只在暂停单人局使用。先查列表，再用返回的 `index` 或唯一完整名称读详情。写操作使用刚读到的 `stamp` 和字面量 `confirm`，可附 `--why "理由"`。每次操作后重新读详情。重名、回执异常或结果未确认时不要重发。
+
+| 查询 | 说明 | 确认操作 |
+|---|---|---|
+| `nationalDecisions` → `decision 1` | 原版决议的 canTake、是否忽略通知、描述和 tooltip。历史记录仍用 `decisions` | `decision 1 <stamp> confirm` |
+| `campaigns` → `movement 1` | 支持度、激进度、干预状态、可切换标志、权威余额、原版成本与效果。相关法律仍看 `movements` | `movement 1 bolster <stamp> confirm`，压制用 `suppress`，停止用 `stop` |
+| `nations` → `nation 1` | 成立条件、控制州数、还差几州、未控制州及统一候选人。加 `--full` 列出所有州及是否分割 | `formNation 1 <stamp> confirm` |
+| `nation 1` 中的 candidates | 原版候选国标签、是否支持、是否允许切换、已知支持方及总数 | `unifySupport 1 PRU on <stamp> confirm`，撤回用 `off` |
+
+- 列表编号随游戏变化。候选国代码只从本次详情取。不同阵营间切换先撤回旧支持，强化与压制互换先停止。重复设置相同状态不重发。原版没有返回的说明显示 null。成本是游戏提示文本，`authorityDelta` 为操作前后权威余额变化。
+- `shortfall` 是还缺的州数，未控制州并非全部必需。能否成立看 `canForm`。支持方只枚举原版文化国家列表，`complete:false` 时名单不完整。统一和领导权博弈目前只读资格，不发起博弈。
+- 决议须有可读原版提示。决议从列表消失或转为不可执行只说明可用状态改变，后续事件与最终效果另查。成立国家后重新读取玩家标签。仅在新标签与唯一同名国家定义一致时确认建国。若返回 `tagChanged:true`，按 `country` 更新 `$env:VIC3_COUNTRY`，重新运行 `probe`、`inbox` 和 `brief`。
+- 月度调查复用现有请求。正常回报时 `newDecisions`、`canForm` 各最多列 5 项，更多项以同名字段加 More 后缀计数。忽略通知的决议不提醒。`radicalismChanges` 最多列 3 个变化最大的运动，不额外停表。
+
 ## 编队调动与条约参数
 
 以下命令省略 `node wire.mjs`。先在暂停的独立副本中使用。尖括号是需要替换的值。不要在预览期间切国、推进时间或手动改面板。签名变化、回执异常或 `confirmed:false` 时先查状态，不重复提交。两组操作均不交给 `govern apply` 自动执行。

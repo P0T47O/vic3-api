@@ -1,5 +1,9 @@
 # 低消耗执政模式
 
+收到「选后无代价政府改革」或 `freeReform` 时，先看剩余天数和合法性。在下次推进前用 `politics` 和 `cabinet open` 评估组阁（已有草案用 `cabinet status`）。对照当前合法性、预测合法性、在审法案支持和政治稳定性，决定是否改组。窗口只免除改组新增的激进派，仍要考虑其他后果。保留原政府时简述理由，勿每月重复检查。
+
+人物变动看 `officeChanges`，新可用互动看 `newInteractions`，死亡记录看 `characterDeaths`。只有相关时才按职位查 `people` 和 `person`。人物离职原因可能未知。互动前读原版条件与效果，退位、流放等不可逆操作需符合玩家授权。若 `confirmed:false`，检查人物、弹窗和事件，勿自动重发。
+
 正常执政只用游戏规则允许的操作。即使已启用开发者模式，也不得调用测试入口、控制台、修改存档或代替玩家解锁。科技通过研究获得，国家标签变化按正常游戏机制处理。
 
 在 `govern`、`auto` 或独立月度 `step` 返回时关注 `newDecisions`、`canForm` 和 `radicalismChanges`。只在相关时查询 `nationalDecisions`、`nations` 或 `campaigns`，再按序号读详情。不要每月重复获取全部详情。首次报告以当前可用项为基线，后续只报新增可用项及较上次基线变化至少 10 个百分点的运动。提醒本身不触发停表。决议不会自动选择后续事件，执行后先看 inbox。若返回 tagChanged，先按新标签设置 VIC3_COUNTRY 并 probe，重新调查局势，勿沿用旧国家的策略与签名。
@@ -35,10 +39,10 @@ node wire.mjs resolve "@choices.json" --continue
 `schedule.json` 的默认值如下。设置时缺省项取默认值，`schedule reset` 恢复默认。两者都从当前日期重排计划，进图后不必重复设置。
 
 ```json
-{"planningMonths":3,"eventPolicy":"batch","eventSafetyDays":3,"maxPendingEvents":8,"mergeDays":15}
+{"planningMonths":3,"eventPolicy":"immediate","eventSafetyDays":3,"maxPendingEvents":8,"mergeDays":15}
 ```
 
-规划周期 1 至 12 个月。事件策略可改成 `immediate` 逐次上报。安全余量 1 至 7 天，积压上限 1 至 12 个，合并窗口 0 至 15 天。临近到期的窗口由模组在走时期间检查。默认在还剩 3 天时请求停表，高速走时仍可能有延迟。未验证过的环境建议先用副本和低速测试。
+规划周期 1 至 12 个月。默认立即上报。选用 `batch` 时只暂缓静态文本已核实且符合安全条件的事件。旧局沿用已保存的设置，用 `schedule` 核对实际策略。安全余量 1 至 7 天，积压上限 1 至 12 个，合并窗口 0 至 15 天。临近到期的窗口由模组在走时期间检查。默认在还剩 3 天时请求停表，高速走时仍可能有延迟。未验证过的环境建议先用副本和低速测试。
 
 - `govern` 与 `govern apply` 使用配置周期。显式指定 1 至 3 个月只限制本次推进。短步触及规划日前返回 `planning:false`。原有写操作授权仍须显式传入 `apply`。
 - `inbox` 的 `daysLeft` 是当前剩余天数，`canResume` 表示当时游戏允许切换暂停。它不能证明事件一定可以延后。倒计时不明、同名窗口、无法恢复、重大风险、回执不符或恢复后同日再次暂停都会停止。保留事件时不会代选默认项。仅覆盖当前 GUI 能枚举的窗口，未打开或被隐藏的通知可能不可见。普通 `step` 和 `auto` 不使用暂缓策略。

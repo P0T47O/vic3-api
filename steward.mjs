@@ -42,6 +42,7 @@ export function brief(s,previous){
   const coup=s.journalData?.je_ip4_coup
   const tips=nudges(s)
   return {country:s.country,date:s.date,...pmGuidance(s.pmManager),...now,...s.budget?.authorityNet!=null?{authority:s.budget.authorityNet}:{},
+    ...s.freeReform?{freeReform:s.freeReform}:{},
     ...s.researchQueued!=null?{researchQueued:s.researchQueued}:{},...before?{from:previous.date,delta}:{},
     ...s.journal.includes('je_ip4_coup')?{coup:{progress:coup?.progress??null,daysLeft:coup?.daysLeft??null,leaderStatus:coup?.leaderStatus}}:{},
     ...tips.length?{nudges:tips}:{}}

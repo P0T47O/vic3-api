@@ -4,8 +4,9 @@ import {monthLengths} from './turn-calendar.mjs'
 import {dateKey} from './history.mjs'
 import {guard} from './analysis.mjs'
 import {eventOutput} from './event-output.mjs'
+import {canDeferWindow} from './events.mjs'
 
-export const defaults={planningMonths:3,eventPolicy:'batch',eventSafetyDays:3,maxPendingEvents:8,mergeDays:15}
+export const defaults={planningMonths:3,eventPolicy:'immediate',eventSafetyDays:3,maxPendingEvents:8,mergeDays:15}
 export function settings(input){
   guard(input&&typeof input==='object'&&!Array.isArray(input)&&Object.keys(input).every(k=>Object.hasOwn(defaults,k)),'规划配置含未知项')
   const c={...defaults,...input}
@@ -40,6 +41,7 @@ export function blocker(events,c){
     if(!e.canResume)return '游戏不允许恢复'
     if(e.daysLeft<=c.eventSafetyDays)return '即将到期'
     if(/revolut|civil_war|coup|diplomat|annex|secession|petition|^vle_(turn|check)|^war_/i.test(e.id))return '紧急事件'
+    if(!canDeferWindow(e.id))return '动态或未知事件，立即处理'
   }
 }
 export function urgent(report){

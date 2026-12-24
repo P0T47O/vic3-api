@@ -21,6 +21,11 @@ export async function collectCensus(read){
       for(const row of part){
         const [key,name]=row
         if(!counts.has(name))throw Error('出现非本批州')
+        if(key==='missing_input'){
+          if(row.length!==5||!row[2]||!row[3]?.trim()||!['0','1'].includes(row[4]))throw Error('短缺商品回执异常')
+          rows.push(row)
+          continue
+        }
         if(key==='site_batch'){
           if(row.length!==3||row[2]!==date||seen.has(name))throw Error('日期变化或州回执重复')
           seen.add(name)

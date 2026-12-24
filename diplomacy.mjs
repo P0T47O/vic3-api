@@ -80,10 +80,11 @@ export function parseProposals(rows,raw,token,country){
   const items=entries.map(([,actor,actorName,pos,demand,accept,decline,repudiate])=>{
     const item={index:+pos+1,actor:tag(actor),actorName:clean(actorName),isDemand:bool(demand),
       canAccept:bool(accept),canDecline:bool(decline),
-      ...bool(repudiate)?{wouldRepudiateObligation:true}:{}}
-    const [tip='',demandDesc='']=grabProposalFields(raw,'VLEP',token,country,pos,2)??[]
+      ...bool(demand)&&bool(repudiate)?{wouldRepudiateObligation:true}:{}}
+    const [tip='',demandDesc='']=(!item.isDemand&&grabProposalFields(raw,'VLEP3',token,country,pos,1))||
+      grabProposalFields(raw,'VLEP',token,country,pos,2)||[]
     if(tip)item.tooltip=tip
-    if(demandDesc)item.description=demandDesc
+    if(item.isDemand&&demandDesc)item.description=demandDesc
     if(item.isDemand){
       const [accepted='',rejected='']=grabProposalFields(raw,'VLEP2',token,country,pos,2)??[]
       if(accepted)item.acceptedEffects=accepted

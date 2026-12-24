@@ -12,6 +12,7 @@ export const channels={
 export const parameters={actor:'BEL',kind:'building_steel_mill',region:'瓦隆尼亚',tech:'railways',law:'law_free_trade',group:'lawgroup_trade_policy',token:'r0',index:'1',count:'0',event_id:'vle_sample.1',chosen:'__none__',
   goods:'烈酒',peer:'FRA',...Object.fromEntries(Array.from({length:12},(_,i)=>['label_'+i,'__none_'+i+'__']))}
 export const operations=[
+  'people_list','person_detail','person_preview','person_do','person_promote','person_hire',
   'national_list','national_detail','national_take','campaigns','campaign_detail',
   'bolster_on','bolster_off','suppress_on','suppress_off','nation_list','nation_detail','nation_form','unify_on','unify_off',
   'transfer_open','transfer_target','transfer_status','transfer_units','transfer_pick','transfer_move','transfer_audit',
@@ -45,7 +46,13 @@ export function packet(channel,op){
   if(channel==='loc'){
     const {command,...params}=typeof op==='string'?{command:op}:op
     if(typeof op==='string'?!commands.includes(command):!operations.includes(command))throw Error('未知指令')
-    if(Object.entries(params).some(([k,v])=>!Object.hasOwn(parameters,k)||typeof v!=='string'||!/^[\p{L}\p{N}\p{P} ]{1,140}$/u.test(v)||/["\\#;\[\]@%{}]/.test(v)))throw Error('非法参数')
+    for(const [k,v] of Object.entries(params)){
+      if(!Object.hasOwn(parameters,k)||typeof v!=='string')throw Error('非法参数')
+      // Native character handles contain base64 padding. Do not relax the general label grammar.
+      if(k==='label_0'&&['person_detail','person_preview','person_do','person_promote','person_hire'].includes(command)&&
+        /^dw_\d{1,20},[A-Za-z0-9+/]{6}==$/.test(v))continue
+      if(!/^[\p{L}\p{N}\p{P} ]{1,140}$/u.test(v)||/["\\#;\[\]@%{}]/.test(v))throw Error('非法参数 '+k)
+    }
     return 'l_simp_chinese:\n'+Object.entries({command,...parameters,...params}).map(([k,v])=>' vle_'+k+': "'+v+'"').join('\n')
   }
   const n=commands.indexOf(op)

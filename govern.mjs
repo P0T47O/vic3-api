@@ -1,5 +1,6 @@
 import {invitations} from './agitators.mjs'
 import {nationalReport} from './national-notices.mjs'
+import {reformNotice} from './reform-window.mjs'
 import {calendar,settings,defaults,blocker,urgent,details} from './agenda.mjs'
 import {alerts,decode,guard} from './analysis.mjs'
 import {dateKey} from './history.mjs'
@@ -61,10 +62,12 @@ export async function stewardPlan(op,args,{history,execute,send,heldStep,continu
     log:(s,data)=>history(db=>db.note(run,s.date,data))
   }
   const notices=invitations()
+  const officeHistory=[]
   const reportInvitations=()=>({...notices.report(store.update),
-    ...nationalReport(current.national,store.read().nationalBaseline,store.update)})
+    ...nationalReport(current.national,store.read().nationalBaseline,store.update,officeHistory)})
   async function scan(){
     const s=await survey()
+    if(s.national?.offices)officeHistory.push({date:s.date,offices:s.national.offices})
     guard(s.country===state.country&&(first||s.date===state.date),'调查国家或日期已改变')
     const saved=history(db=>db.save(s))
     guard(run==null||saved.run===run,'存档已变化')
@@ -190,6 +193,8 @@ export async function stewardPlan(op,args,{history,execute,send,heldStep,continu
     const quiet=a=>a.type.startsWith('基建不足 ')&&a.value>=-2||
       a.type==='研究项目变化'&&s.research&&prior?.researchQueued>0
     const now=stop.filter(a=>!quiet(a))
+    const reform=reformNotice(s,store)
+    if(reform)now.push(reform)
     notices.push(...stop.filter(quiet))
     for(const a of notices)deferred.set(a.type,a)
     for(const a of now)deferred.delete(a.type)
@@ -255,12 +260,14 @@ export async function stewardPlan(op,args,{history,execute,send,heldStep,continu
     const {events,pendingTurn}=live
     if(!events.length)return {...result,...pm,...timing,reason,status:'interrupted',...result.id??result.event?.id?{transientEvent:result.id??result.event.id}:{},pendingTurn,next:pendingTurn?continuation():'probe',actions}
     if(!current||current.date!==events[0].date)await scan()
+    const reform=reformNotice(current,store)
     const choice=await matchEvent(events,store,execute,apply&&!planning&&!reason&&!turnAlerts&&result.status==='event')
     const reports=choice?.closed?[]:await details(events,readOptions)
     for(const report of reports)events.find(e=>e.id===report.id).title=report.title
     const eventDetail=events.length===1?reports[0]:null
     const next=choice?.closed?choice.next:reports.length>1?'resolve': 'inbox'
     const stop={status:choice?.closed?'selected':'event',completed:result.completed,events,choice,
+      ...reform?{freeReform:{...current.freeReform,advice:reform.reason}}:{},
       ...timing,...reportInvitations(),date:current.date,reason,alerts:result.alerts??turnAlerts,
       ...planning||events.length>1?{summary:brief(current,first)}:{},
       ...eventDetail?{eventDetail}:reports.length?{eventDetails:reports}:{},

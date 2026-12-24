@@ -3,6 +3,11 @@ import {letters} from './bindings.mjs'
 import {effectDetails,enrichedHints} from './effects.mjs'
 
 let catalog
+export function canDeferWindow(id){
+  if(id==='vle_sample.1')return true
+  catalog??=JSON.parse(fs.readFileSync(new URL('./events.json',import.meta.url),'utf8'))
+  return catalog[id]?.staticWindow===true
+}
 export function eventTitle(id){
   catalog??=JSON.parse(fs.readFileSync(new URL('./events.json',import.meta.url),'utf8'))
   return catalog[id]?.title??id

@@ -1,5 +1,6 @@
 import {agitatorCommand,invitations} from './agitators.mjs'
 import {nationalReport} from './national-notices.mjs'
+import {reformNotice} from './reform-window.mjs'
 import {guard,decode,decodePolitics,flows,economy,industry,opportunities,politics,alerts} from './analysis.mjs'
 import {resolve} from './ops.mjs'
 import {eventTitle} from './events.mjs'
@@ -125,10 +126,12 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
     return readFlows({kind,region})
   }
   const notices=invitations()
+  const officeHistory=[]
   let prior,earlier,run,national
   async function scan(){
     const snapshot=decode(await send({command:'census'}))
     national=snapshot.national
+    if(national?.offices)officeHistory.push({date:snapshot.date,offices:national.offices})
     const saved=history(db=>db.save(snapshot))
     if(op==='auto'){
       guard(run==null||run===saved.run,'存档已变化')
@@ -140,10 +143,14 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
     return snapshot
   }
   if(op==='auto'){
-    const result=await autoRun(bounded(a,24,3),{scan,pending,mode:b,journalWarnings:()=>history(db=>db.journalWarnings(run,true)),getEarlier:()=>earlier,step:()=>execute('step','start',120)})
+    const evaluate=(s,alerts)=>{
+      const notice=reformNotice(s,{read:()=>history(db=>db.memory(run)),update:p=>history(db=>db.remember(run,p))})
+      return notice?[...alerts,notice]:alerts
+    }
+    const result=await autoRun(bounded(a,24,3),{scan,pending,evaluate,mode:b,journalWarnings:()=>history(db=>db.journalWarnings(run,true)),getEarlier:()=>earlier,step:()=>execute('step','start',120)})
     if(['attention','limit'].includes(result.status)){
       const save=p=>history(db=>db.remember(run,p))
-      Object.assign(result,notices.report(save),nationalReport(national,history(db=>db.memory(run).nationalBaseline),save))
+      Object.assign(result,notices.report(save),nationalReport(national,history(db=>db.memory(run).nationalBaseline),save,officeHistory))
     }
     return result
   }
@@ -161,7 +168,7 @@ export async function plan(op,args,{send,execute,heldStep,history=withHistory,co
   if(op==='alerts'){
     const all=alerts(s,prior,'normal',earlier).concat(diplomaticRisks(s,prior))
     for(const warning of history(db=>db.journalWarnings(run)))if(!all.some(a=>a.type===warning.type&&a.value===warning.value))all.push(warning)
-    return {date:s.date,from:prior?.date,alerts:all}
+    return {date:s.date,from:prior?.date,...s.freeReform?{freeReform:s.freeReform}:{},alerts:all}
   }
   if(op==='industry'){
     let key=a

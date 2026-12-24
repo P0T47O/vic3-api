@@ -47,6 +47,11 @@ export function census({widgets,rx,sgui,flag,num,integer,and,command,region,loc,
   const scope=and('TimeKeeper.IsPaused',chosen)
   const batch=rx('census_sites',scope,sgui('site_batch',[area+'GetNameNoFormatting','TimeKeeper.GetCurrentDate.GetString'],{region:'State.MakeScope'}))
   const built="GreaterThan_int32(Building.GetExpansionLevel,'(int32)0')"
+  const missing=and(built,'Building.HasAnyInputShortage')
+  const product=read('missing_input',[area+'GetNameNoFormatting',building+'GetBuildingType.GetKey',"SCOPE.sGoods('product').GetNameNoFormatting"],
+    {region:'State.MakeScope',site:'Building.MakeScope',product:'Goods.MakeScope',v_max:flag('Building.HasMaximumInputShortage(Goods.Self)')})
+  const inputRows=poll('census_sites','Building.AccessConsumedGoods',
+    rx('census_sites',and(missing,'Building.HasInputShortage(Goods.Self)'),product),and(scope,missing))
   const sites=models.map((k,i)=>{
     const data=read('site'+i,[area+'GetNameNoFormatting',building+'GetBuildingType.GetKey',building+'GetExpansionLevel',
       building+'GetNoOfEmployed',building+'GetEmployeeCap',building+'GetBalance'],{
@@ -57,7 +62,7 @@ export function census({widgets,rx,sgui,flag,num,integer,and,command,region,loc,
     // evaluating construction, shortages and profit for unbuilt entries.
     const empty=read('vacant'+i,[area+'GetNameNoFormatting'],{region:'State.MakeScope'})
     return poll('census_sites',model(k),rx('census_sites',built,data)+'\n'+
-      rx('census_sites','Not('+built+')',empty),scope)
+      rx('census_sites','Not('+built+')',empty)+'\n'+inputRows,scope)
   })
   widgets.push(poll('census_sites',stateModel,[batch,...sites].join('\n')))
   const ig="SCOPE.gsInterestGroup('bloc')."

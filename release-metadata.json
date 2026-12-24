@@ -1,7 +1,7 @@
 {
   "name": "Victoria 3 Local Economy",
   "id": "vic3_local_economy",
-  "version": "0.20.2",
+  "version": "0.21.1",
   "supported_game_version": "1.15.*",
   "short_description": "Single player local market snapshots",
   "tags": [],

@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {COUNTRY} from './country.mjs'
 import {numeric} from './diplomacy.mjs'
+import {reformFields} from './reform-window.mjs'
 export const extraOps=['formationStatus','disband','replaceShips','election','lobbies','work','researchQueue','movements','cabinet','formations','mobilize','demobilize','recruit','upgradeUnit','navy','supply','shipQueue','templates','ship']
 
 const round=n=>Math.round(n*100)/100
@@ -77,15 +78,15 @@ export async function runExtra(op,args,{read,get,act,once,resolve,data,check,int
     })
     check(['0','1'].includes(value),'选举状态未知')
     if(value==='0'){
-      check(data.length===1,'选举状态冲突')
-      return {enabled:false,parties:[]}
+      check(data.filter(r=>r[0]!=='free_reform').length===1,'选举状态冲突')
+      return {enabled:false,parties:[],...reformFields(data)}
     }
     const [date,eligible,turnout,campaign,previous,n]=header(data,'election_poll')
     check(date&&[campaign,previous].every(v=>['0','1'].includes(v)),'选举信息缺失')
     const parties=sorted('poll_party',n,2).map(([,name,,share,voters])=>({
       name,pollVotingPowerShare:numeric(share),pollVoters:numeric(voters)
     }))
-    return {enabled:true,date,campaign:campaign==='1',hasPrevious:previous==='1',
+    return {enabled:true,date,campaign:campaign==='1',hasPrevious:previous==='1',...reformFields(data),
       eligibleVoters:numeric(eligible),turnout:numeric(turnout),parties,
       ...parties.length&&parties.every(x=>!x.pollVotingPowerShare&&!x.pollVoters)
         ?{pollWarning:'本期各党民调均为零，不能据此判断选举结果或支持度'}:{}}
@@ -141,7 +142,7 @@ export async function runExtra(op,args,{read,get,act,once,resolve,data,check,int
           .sort((x,y)=>x.index-y.index)
         check(groups[k].every((x,j)=>x.index===j+1),'内阁候选序号不完整')
       }
-      return {predictedLegitimacy:+legit,changed:changes==='1',newRuler:ruler==='1',canConfirm:ok==='1',...groups}
+      return {predictedLegitimacy:+legit,changed:changes==='1',newRuler:ruler==='1',canConfirm:ok==='1',...reformFields(rows),...groups}
     }
     if(!a||a==='open'){
       await act('cabinet_open')
@@ -208,7 +209,9 @@ export async function runExtra(op,args,{read,get,act,once,resolve,data,check,int
     const army=async()=>named((await formations()).armies,a)
     const before=await army()
     if(op==='upgradeUnit'){
-      const index=int(b,8),group=one(before.groups.filter(g=>g.index===index))
+      const matches=before.groups.filter(g=>b&&g.groupName===b)
+      check(/^\d+$/.test(b)||matches.length===1,'请使用 formations 返回的唯一分组名称或分组序号')
+      const index=int(/^\d+$/.test(b)?b:matches[0].index,8),group=one(before.groups.filter(g=>g.index===index))
       check(before.positionsComplete&&group.canUpgrade,'该分组当前没有可升级兵种或数据不完整')
       await once('upgrade_unit',{chosen:a,index:String(index)})
       const afterGroup=one((await army()).groups.filter(g=>g.index===index))

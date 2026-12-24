@@ -1,4 +1,5 @@
 import {roster} from './agitators.mjs'
+import {reformFields} from './reform-window.mjs'
 import {nationalSnapshot} from './national-notices.mjs'
 import {journalAlert} from './journal.mjs'
 import {reserveLevel,treasuryAlerts} from './treasury.mjs'
@@ -48,6 +49,15 @@ export function decode(rows){
     guard(!index.has(key)||JSON.stringify(index.get(key))===JSON.stringify(value),'重复建筑数据冲突 '+key)
     index.set(key,value)
   }
+  const shortages=new Map()
+  for(const [,region,kind,good,max] of rowsOf(rows,'missing_input')){
+    const site=index.get(region+'/'+kind)
+    if(!site?.shortage)continue
+    if(!shortages.has(site))shortages.set(site,new Map())
+    shortages.get(site).set(good,max==='1')
+  }
+  for(const [site,goods] of shortages)
+    site.missingInputs=[...goods].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([name])=>name)
   const factions=decodeGroups(rows,s,nGroups)
   return finishCensus(rows,s,header,states,index,factions)
 }
@@ -55,7 +65,7 @@ export function decodePolitics(rows){
   const s=rows.snapshot
   const [date,nGroups]=unique(rows,'politics_scan')
   guard(s?.country===COUNTRY&&s.date===date&&s.finance&&s.reason==='manual','政治快照与实时数据不一致')
-  return {...s,factions:decodeGroups(rows,s,nGroups),agitators:roster(rows)}
+  return {...s,...reformFields(rows),factions:decodeGroups(rows,s,nGroups),agitators:roster(rows)}
 }
 function decodeGroups(rows,s,nGroups){
   const factions=rows.filter(r=>['faction','reform'].includes(r[0])).map(([type,name,clout,approval,gov,marginal,impact])=>{
@@ -74,7 +84,7 @@ function finishCensus(rows,s,header,states,index,factions){
   const authorityNet=meta?.[1]!=null?round(numeric(meta[1])):undefined
   const researchQueued=meta?.[2]!=null?numeric(meta[2]):undefined
   const panel=parsePanel(rows),national=nationalSnapshot(rows)
-  return {...s,...national?{national}:{},...panel?{panel}:{},agitators:roster(rows),states,sites:[...index.values()],factions,research:plain(research),...researchQueued!=null?{researchQueued}:{},diplomacy,
+  return {...s,...reformFields(rows),...national?{national}:{},...panel?{panel}:{},agitators:roster(rows),states,sites:[...index.values()],factions,research:plain(research),...researchQueued!=null?{researchQueued}:{},diplomacy,
     budget:{...reserveLevel(meta?.[3]),...bureaucracy(...header.slice(5,-2)),...authorityNet!=null?{authorityNet}:{},income:round(numeric(income)),expenses:round(numeric(cost)),construction:round(numeric(construction)),
       weekly:round(numeric(income)-numeric(cost))}}
 }
@@ -128,7 +138,7 @@ export function opportunities(s){
 export function politics(s){
   const gov=s.factions.filter(f=>f.government)
   const weight=groups=>round(groups.reduce((n,g)=>n+g.clout,0))
-  return {date:s.date,legitimacy:s.finance.legitimacy,governmentClout:weight(gov),enacting:s.enacting,
+  return {date:s.date,legitimacy:s.finance.legitimacy,...s.freeReform?{freeReform:s.freeReform}:{},governmentClout:weight(gov),enacting:s.enacting,
     ...(s.enacting?{cloutGainingApproval:weight(s.factions.filter(g=>g.approvalChange>0)),cloutLosingApproval:weight(s.factions.filter(g=>g.approvalChange<0))}:{}),
     groups:s.factions.map(({name,clout,approval,government,approvalChange})=>({name,clout,approval,government,approvalChange}))}
 }
@@ -146,7 +156,10 @@ export function alerts(s,prev,mode='normal',earlier){
   if(s.finance.legitimacy<50)add('政府合法性偏低',s.finance.legitimacy,s.finance.legitimacy<25)
   if(s.budget.weekly<0&&s.stats.reserves< -s.budget.weekly*26)add('储备不足26周',s.stats.reserves,true)
   for(const a of s.states)if(a.infrastructure<0)add('基建不足 '+a.name,a.infrastructure,true)
-  for(const v of s.sites)if(v.shortage)add('原料短缺 '+v.region+title(v.kind),v.level)
+  for(const v of s.sites)if(v.shortage){
+    add('原料短缺 '+v.region+title(v.kind),v.level)
+    if(v.missingInputs?.length)result.at(-1).reason='缺少'+v.missingInputs.slice(0,2).join('、')
+  }
   for(const [id,g] of Object.entries(s.goods))if(g.pct>=50&&g.buy>=10&&g.gap<0){
     const exposure=Math.round(-g.gap*g.price)
     result.push({type:'高价缺口 '+g.name,value:g.pct,exposure,noticeOnly:mode==='core'?!['wood','iron','steel','coal','tools','engines','fabric','glass','explosives','electricity','paper'].includes(id)&&exposure<s.budget.expenses*.10:mode!=='strict'&&exposure<s.budget.expenses*.05})

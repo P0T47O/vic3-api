@@ -4,6 +4,8 @@ import {fileURLToPath,pathToFileURL} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {channels,commands,packet} from './wire-format.mjs'
 import {collectCensus} from './census-batches.mjs'
+import {deathRows,deathNotice} from './national-notices.mjs'
+import {reformNotice} from './reform-window.mjs'
 import {logPath,Reader} from './api.mjs'
 import {connect,checkpoint,receipts} from './control.mjs'
 import {eventRows,eventTitle} from './events.mjs'
@@ -100,7 +102,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
   const launch=['run_turn','run_batch'].includes(request.command)
   const identityChange=['nation_form','national_take','lab_tag'].includes(request.command)
   const identityReceipt=()=>identityChange&&rows.length===1&&rows[0][0]===(request.command==='lab_tag'?'lab_tag_'+request.chosen:'once')
-  const nativeDetail=['national_detail','campaign_detail','nation_detail'].includes(request.command)
+  const nativeDetail=['person_detail','person_preview','national_detail','campaign_detail','nation_detail'].includes(request.command)
   const capture=['census','politics_scan'].includes(request.command)?new Reader(file):null
   let reset=false,launched=false
   let raw=''
@@ -122,7 +124,7 @@ async function exchangeOne(request,{file=logPath(),folder=root,timeout=wireTimeo
     set({...request,token,actor:COUNTRY})
     const until=Date.now()+timeout
     while(Date.now()<until&&!rows.length){await sleep(50);read()}
-    if(rows.length&&rows[0][0]!=='acted')await sleep(['national_list','national_detail','campaigns','campaign_detail','nation_list','nation_detail','transfer_status','transfer_units','transfer_audit','article_status','article_options','article_review','formation_status','straits','foreign_site','election','lobbies','colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
+    if(rows.length&&rows[0][0]!=='acted')await sleep(['people_list','person_detail','person_preview','national_list','national_detail','campaigns','campaign_detail','nation_list','nation_detail','transfer_status','transfer_units','transfer_audit','article_status','article_options','article_review','formation_status','straits','foreign_site','election','lobbies','colonial','overseas','colonies','landing','invasions','standDown','peace','readiness','leaders','casus','play','goals','sways','seas','sea_target','missions','theater','warScore','battles','orders','fronts','draft','draft_check','seek','treaties','country','countries','subjects','interests','projection','power_bloc','actions','bill','diplomacy','proposals','journal_live','petition_buttons','decrees','institutions','queue','privateQueue','states','incorporation','ownership','nationalize_quote','companies','company_candidates','charters','options','inbox','agitators','census','politics_scan','census_sites','flows','researchQueue','movements','cabinet','formations','shipQueue','templates','legislation'].includes(request.command)?650:140)
     read()
     reset=false
   }finally{set('idle')}
@@ -184,7 +186,14 @@ export function createWire(kind='loc',file=logPath(),opts={}){
     return !events.length&&pendingTurn
   }
   const client=session(file,action,{resumeTurn,finish,canFinish,record:s=>withHistory(db=>db.save(s))})
+  let readDeaths,deaths,deathGap
+  function pollDeaths(){
+    if(!readDeaths)return
+    try{for(const d of readDeaths())deaths.set(JSON.stringify([d.date,d.id]),d)}
+    catch{deathGap=true;readDeaths=undefined}
+  }
   async function execute(op,...input){
+    pollDeaths()
     const {args,why}=splitWhy(input)
     if(why&&!isDecision(op,args)&&!['batch','resolve','strategy','remember'].includes(op))throw Error('仅决策操作支持 --why')
     const meta={why}
@@ -194,7 +203,7 @@ export function createWire(kind='loc',file=logPath(),opts={}){
       const data=decisionRecord(op,args,meta,result,error)
       db.recordAction(anchor??db.actionAnchor(COUNTRY),data)
     })
-    const record=(['decision','movement','formNation','unifySupport','transfer','article','incorporate','privatize','nationalize','createCompany','removeCompany','charter','embargo','rivalry','expelDiplomats','interact'].includes(op)&&isDecision(op,args))||['step','finish','choose','expand','downsize','top','bottom','drop','research','enqueue','dequeue',
+    const record=(['personAct','decision','movement','formNation','unifySupport','transfer','article','incorporate','privatize','nationalize','createCompany','removeCompany','charter','embargo','rivalry','expelDiplomats','interact'].includes(op)&&isDecision(op,args))||['step','finish','choose','expand','downsize','top','bottom','drop','research','enqueue','dequeue',
       'enact','withdraw','tax','wage','select','consumption','tariff','subsidy','improve','stop_improving','damage','stop_damaging','switch',
       'disband','replaceShips','invest','straitSet','leaveTreaty','cancelLanding','colonize','conquer','invade','colony','standDown','peace','assign','unassign','provision','unitType','priority','raise','playStart','addGoal','primary','sway','deploy','order','patrol','recall','draft','decree','institution','invite','subsidize','petition','journalClick','proposal','work','cabinet','mobilize','demobilize','recruit','upgradeUnit','supply','ship'].includes(op)
     let result
@@ -270,6 +279,10 @@ export function createWire(kind='loc',file=logPath(),opts={}){
           if(op==='select'&&req.command==='options')meta.title=rows.header?.title||eventTitle(arg)
           return rows
         })
+        if(op==='personAct'&&result.attempted){
+          try{Object.assign(result,await inspectStop())}
+          catch{result.inboxUnknown=true}
+        }
         if(op==='options'&&!result.count){
           const {events,pendingTurn}=await inspectStop()
           return {...result,status:events.some(e=>e.id===args[0])?'unresolved':events.length?'changed':'noPopup',
@@ -312,6 +325,16 @@ export function createWire(kind='loc',file=logPath(),opts={}){
   return {query:client.query,async run(...args){
     const release=acquire(lockPath)
     try{
+      let priorOffices
+      if(['step','finish','auto','govern','select','resolve','personAct'].includes(args[0])){
+        deaths=new Map()
+        try{priorOffices=withHistory(db=>{
+          const last=db.latest()
+          if(last?.s.country===COUNTRY)return db.memory(last.run).nationalBaseline?.offices
+        })}catch{/* An unavailable name cache must never prevent gameplay. */}
+        try{readDeaths=checkpoint(file,data=>deathRows(data,COUNTRY))}
+        catch{deathGap=true}
+      }
       const result=await execute(...args)
       // Only standalone steps need an extra sample. govern/auto already poll the census.
       if(args[0]==='step'&&result.status==='ended'&&!result.stoppedAt&&result.date){
@@ -323,6 +346,8 @@ export function createWire(kind='loc',file=logPath(),opts={}){
             const list=invitations()
             list.observe({agitators,date:result.date},db.memory(row.run).inviteableKeys)
             const save=p=>db.remember(row.run,p)
+            const reform=reformNotice({...row.s,freeReform:agitators.freeReform},{read:()=>db.memory(row.run),update:save})
+            if(reform)result.freeReform={...agitators.freeReform,advice:reform.reason}
             Object.assign(result,list.report(save),nationalReport(agitators.national,db.memory(row.run).nationalBaseline,save))
           })
         }catch(e){result.agitatorsWarning=e.message}
@@ -345,9 +370,12 @@ export function createWire(kind='loc',file=logPath(),opts={}){
         })}
         catch(e){process.stderr.write('战报同步失败，勿重发操作。'+e.message+'\n')}
       }
+      pollDeaths()
+      if(deaths?.size)result.characterDeaths=[...deaths.values()].map(d=>deathNotice(d,priorOffices))
+      if(deathGap)result.deathNoticeIncomplete=true
       return result
     }
-    finally{release()}
+    finally{readDeaths=deaths=deathGap=undefined;release()}
   }}
 }
 

@@ -184,7 +184,7 @@ export function extend(commands,widgets,load,mod,amendments=[],lab=null){
   const index=pick('index',16)
   widgets.push(rx('queue',null,sgui('total',['THIS.GetCountry.GetNumGovernmentConstructionsInQueue'])),
     rx('privateQueue',null,sgui('private_total',['THIS.GetCountry.GetNumPrivateConstructionsInQueue'])))
-  const target=and(eq(Q+'GetState.GetNameNoFormatting','region'),eq(qName,'kind'),'EqualTo_int32('+Q+'GetQueueNumber,'+index+')')
+  const target=and(eq(Q+'GetState.GetNameNoFormatting','region'),eq(qName,'kind'),eq('ToString_int32('+Q+'GetQueueNumber)','index'))
   for(const [key,model] of [['queue','Government'],['privateQueue','Private']]){
     grid('AccessPlayer.Access'+model+'ConstructionQueue',
       rx(key,null,sgui(key,[S+'GetNameNoFormatting',B+'GetBuildingType.GetKey',B+'GetConstructionProgressPercentage|5'],{region:Q+'GetState.MakeScope',site:qSite+'.MakeScope',

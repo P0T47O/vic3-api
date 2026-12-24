@@ -24,6 +24,7 @@ export function inheritReason(execute,why){
   return (op,...args)=>op==='options'||splitWhy(args).why?execute(op,...args):execute(op,...args,'--why',why)
 }
 const titles={
+  personAct:'人物互动',
   decision:'执行国家决议',movement:'调整政治运动',formNation:'成立国家',unifySupport:'调整统一支持',
   interact:'外交互动',
   embargo:'禁运',rivalry:'宿敌关系',expelDiplomats:'驱逐外交官',
@@ -92,6 +93,10 @@ export function decisionRecord(op,args,meta,result={},error){
   const entry={op,args:params,status,date,event:event?.id,changed,added,removed,closed,label,next,warning,
     confirmed,attempted,why:meta.why,error,title:meta.title,index:op==='select'?result?.index:undefined}
   if(isDecision(op,params))entry.description=describe(entry)
+  if(op==='personAct'){
+    entry.args=params.slice(0,3)
+    entry.description=['人物互动',result.name??params[1],result.action??params[2]].join(' ')
+  }
   if(['decision','movement','formNation','unifySupport'].includes(op)){
     entry.args=params.slice(0,op==='unifySupport'?3:op==='movement'?2:1)
     entry.description=[titles[op],result.name??params[0],...entry.args.slice(1)].join(' ')

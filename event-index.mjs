@@ -49,6 +49,21 @@ function hints(rows,loc,depth=0){
   return [...result].slice(0,5)
 }
 
+// Postponing a live window may outlive its named scopes. Only opt in when
+// all display keys can be resolved to static text at build time.
+export function staticWindow(id,rows,choices,loc){
+  if(['treaty_of_london_events.2','lobby_events.11','agitators_election_events.1'].includes(id))return false
+  const simple=key=>!!key&&!!loc.get(key)?.trim()&&!/[\[\]$]/.test(loc.get(key))
+  if(!choices.every(o=>simple(value(o,'name'))))return false
+  for(const [field,suffix] of [['title','t'],['desc','d'],['flavor','f']]){
+    const parts=rows.filter(r=>r[0]===field)
+    if(parts.length>1||parts.some(r=>r[2]))return false
+    const key=parts[0]?.[1]??id+'.'+suffix
+    if(field==='flavor'&&!parts.length&&!loc.has(key))continue
+    if(!simple(key))return false
+  }
+  return true
+}
 export function parseEvents(source,loc=new Map()){
   const events={}
   for(const [id,body] of fields(source)){
@@ -68,7 +83,7 @@ export function parseEvents(source,loc=new Map()){
       return entry
     })
     for(const o of options)if(options.filter(x=>x.label===o.label||x.key===o.key).length!==1)delete o.letter
-    events[id]={title:short(loc.get(title))||id,options}
+    events[id]={title:short(loc.get(title))||id,options,...staticWindow(id,rows,choices,loc)?{staticWindow:true}:{}}
   }
   return events
 }

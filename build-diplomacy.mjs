@@ -66,9 +66,12 @@ export function buildDiplomacy({widgets,rx,sgui,flag,num,and,integer,command,onc
           v_demand:flag('Proposal.GetDiplomaticDemand.IsValid'),
           v_accept:flag(anyValid(acceptCmds)),
           v_decline:flag(anyValid(declineCmds)),
-          v_repudiate:flag('Proposal.GetDiplomaticDemand.WouldRepudiateObligationIfRejected')
+          v_repudiate:flag(and('Proposal.GetDiplomaticDemand.IsValid','Proposal.GetDiplomaticDemand.WouldRepudiateObligationIfRejected'))
         },'',false))}
-        ${rx('proposals',null,sgui('proposal_txt',[],{
+        ${rx('proposals','Not(Proposal.GetDiplomaticDemand.IsValid)',sgui('proposal_tip',[],{
+          v_pos:num(pos),vle_tip:flagStr('Proposal.GetToolTip')
+        },'',false,pLine('VLEP3',['vle_tip'])))}
+        ${rx('proposals','Proposal.GetDiplomaticDemand.IsValid',sgui('proposal_txt',[],{
           v_pos:num(pos),vle_tip:flagStr('Proposal.GetToolTip'),vle_desc:flagStr('Proposal.GetDiplomaticDemand.GetProposalDesc')
         },'',false,pLine('VLEP',['vle_tip','vle_desc'])))}
         ${rx('proposals','Proposal.GetDiplomaticDemand.IsValid',sgui('proposal_eff',[],{

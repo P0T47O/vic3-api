@@ -2,7 +2,31 @@
 
 在客户端目录执行。先按 [部署说明](DEPLOY.md) 设置国家标签和日志路径。执政时优先参考 [GOVERN.md](GOVERN.md)。
 
+## 人物与将领
+
+客户端与模组需同时更新至 0.21.0。以下命令省略 `node wire.mjs`。新接口待实局验收。
+
+| 命令 | 用途 |
+| --- | --- |
+| `people` | 只列支持的类别 |
+| `people ruler` / `people heir` / `people leaders` | 统治者、继承人、各集团领袖 |
+| `people agitators` | 国内集团的鼓动者。单独的 `agitators` 仍查可邀请流亡者 |
+| `people generals` / `people admirals` | 已分配陆军、海军将领 |
+| `people freeGenerals` / `people freeAdmirals` | 待命将领 |
+| `people hireGeneral` / `people hireAdmiral` | 游戏提供的招募候选 |
+| `person <类别> <id>` | 查年龄、人气、声望、职位、意识形态、集团、特质和操作清单。将领另有军衔和指挥上限，集团领袖另有可能的继任意识形态 |
+| `person <类别> <id> <互动号或 promote 或 hire>` | 预览该人物的条件、效果或命令说明；可执行且回执完整时返回 stamp |
+| `personAct <类别> <id> <互动号或 promote 或 hire> <stamp> confirm --why "理由"` | 复查身份、互动和预览后仅提交一次 |
+
+例如先查 `people generals`，再查 `person generals <id> promote`。招募用 `person hireGeneral <id> hire`，招募后查待命名单，再用既有 `assign` 分配。列表中的 id 来自当前国家及原版人物提示标识，同名时勿用姓名，读档后重查。数字互动号只对该人物本次列表有效。按名字确认退役、流放、让鼓动者接任、退位等互动，具体项目受人物身份、法律和 DLC 影响。不可从其他人物复制编号。
+
+晋升根据军衔变化复核，招募根据待命名单复核。通用互动只确认发起请求，返回 `confirmed:false`。即使 `stillListed:false` 也不能据此认定流放成功或人物死亡。检查 `inbox`、原版弹窗和最新人物名单，禁止自动重发。
+
+自动推进复用月度调查，首份完整样本只建基线。后续反馈统治者、继承人和集团领袖变动 `officeChanges`、相同人物新可用的 `newInteractions`（最多 4 项）及本次调用期间捕获的本国重要人物死亡 `characterDeaths`。死亡只取原版死亡回调，日志不连续时可能返回 `deathNoticeIncomplete`，不会追溯客户端空闲期间的记录。提醒本身不触发额外停表。
+
 ## 国家决议、政治运动和统一
+
+选后无代价政府改革由原版 `has_free_government_reform` 判定。窗口有效时，`election`、`politics`、`brief`、`alerts` 及内阁预览附带 `freeReform` 的剩余天数 `daysLeft` 和当前合法性 `legitimacy`。内阁预览另有 `predictedLegitimacy`。首次月度调查发现窗口时 `govern` / `auto` 提前交回，独立 `step` 在月末提示。三者按本局共享去重，剩余不超过 35 天且合法性低于 50 时最多再提醒一次。只读查询不会消耗提醒。AI 自行决定是否改组。
 
 以下省略 `node wire.mjs`。请使用同一版本的客户端与模组（0.20.0 或更高）。只在暂停单人局使用。先查列表，再用返回的 `index` 或唯一完整名称读详情。写操作使用刚读到的 `stamp` 和字面量 `confirm`，可附 `--why "理由"`。每次操作后重新读详情。重名、回执异常或结果未确认时不要重发。
 
@@ -458,6 +482,12 @@ node wire.mjs draft add GBR support_independence
 - 需要游戏端同步升级至 0.10.3。关闭游戏后按现有安装方式重新构建，已使用事件追踪的版本执行 `node build.mjs --event-trace`，再重启游戏。
 
 ## 季度规划和事件集中处理
+
+新配置默认 `eventPolicy: "immediate"`。已保存的集中处理配置继续生效，但客户端与模组都只允许已核实静态文本的事件暂缓。比利时实局崩溃涉及的三个事件强制即时处理。旧客户端和旧模组需同时更新。
+
+跨存档恢复时先读最新 `recapDue`。若回退日期产生了新 run，分别按旧局末次有效快照、新局首份快照分段复盘，重叠区间以续玩的记载为准。只向 `recap` 提交当前局号和系统给出的起日，不能用新局号读取旧局起点。
+
+政府队列 `top`、`bottom`、`drop` 支持第 1–256 项，仍需完整队列与位置校验。`upgradeUnit` 可使用 `formations` 中的分组序号或唯一的 `groupName`。建筑缺料提醒最多列两种经原版确认的短缺商品，未读到具体商品时保留建筑级提醒。
 
 `node wire.mjs govern` 默认每三个月安排一次规划，按月核查风险。只有确认游戏允许恢复、倒计时充足且通过风险检查的可见弹窗才会暂缓。强制暂停、紧急预警、期限不明或恢复失败仍需立即处理。游戏内部仍按月停表采样。参见 [配置、批量选择与实局验收](GOVERN.md#季度规划与弹窗)。
 

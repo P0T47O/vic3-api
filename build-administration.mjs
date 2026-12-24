@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import {buildPlays} from './build-plays.mjs'
 import {buildTransfer} from './build-transfer.mjs'
 import {buildNation} from './build-nation.mjs'
+import {buildPeople} from './build-people.mjs'
 import {buildStraits} from './straits.mjs'
 import {buildOverseas} from './build-overseas.mjs'
 import {buildCombat} from './build-combat.mjs'
@@ -24,11 +25,15 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
   buildPlays({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,pick,integer})
   buildTransfer({widgets,load,mod,rx,eq,and,once,flag,num,row,sgui,list,latch,integer})
   buildNation({widgets,rx,sgui,list,once,eq,flag,num,and,loc})
+  buildPeople({widgets,rx,sgui,list,once,eq,flag,num,and,loc,latch,command})
   buildStraits({widgets,list,rx,eq,and,flag,size,row,sgui,once})
   buildOverseas({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
   buildCombat({pick,integer,widgets,latch,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted})
   buildCompanies({widgets,load,mod,rx,eq,and,once,flag,num,size,row,sgui,list,acted,loc})
   const country=keys=>keys.map(k=>'THIS.GetCountry.'+k)
+  const reform=sgui('free_reform',country(['GetRemainingDaysForFreeGovernmentReformRaw|0','GetGovernmentLegitimacy']),{},'has_free_government_reform = yes',false),
+    reformActive=reform.replace('.Execute(','.IsValid(')
+  for(const op of ['census','agitators','politics_scan','election'])widgets.push(rx(op,reformActive,reform))
   const elections='AccessPlayer.HasElections',e='AccessPlayer.GetElection.',parties=e+'GetParties'
   widgets.push(rx('election',null,sgui('election',[],{v_enabled:flag(elections)})),
     rx('election',elections,row('election_poll',["SCOPE.GetFlagName('poll_date')"],
@@ -189,6 +194,7 @@ export function buildAdministration({widgets,latch,loc,eq,integer,num,flag,and,s
       }
     }
     panelStates.push(rx('cabinet',open,sgui('cabinet',[],{v_legit:num(legit),v_changed:flag(changed),v_ruler:flag(ruler),v_ok:flag(allowed),...counts})))
+    panelStates.push(rx('cabinet',and(open,reformActive),reform))
     mod(panel,source.replace(anchor,()=>anchor+'\n'+panelStates.join('\n')))
   }
 

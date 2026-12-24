@@ -1,4 +1,5 @@
 import {nationalSnapshot} from './national-notices.mjs'
+import {reformFields} from './reform-window.mjs'
 const key=p=>JSON.stringify([p.name,p.ideology])
 
 export function roster(rows){
@@ -19,6 +20,7 @@ export async function agitatorCommand(op,args,send){
     const rows=await send({command:'agitators'}),data=roster(rows)
     if(!data||data.unavailable)throw Error(data?.unavailable??'需要 0.10.3 模组的鼓动者回执')
     Object.defineProperty(data,'national',{value:nationalSnapshot(rows)})
+    Object.defineProperty(data,'freeReform',{value:reformFields(rows).freeReform})
     return data
   }
   if(op==='agitators')return read()

@@ -46,7 +46,7 @@ else if(traceFiles.some(f=>fs.existsSync(path.join(here,'vic3_local_economy',f))
   throw Error('输出目录已有事件追踪副本。请使用 --event-trace 更新，或先移走这两个副本再生成普通版')
 mod('LICENSE',fs.readFileSync(path.join(root,'LICENSE'),'utf8'))
 mod('.metadata/metadata.json', JSON.stringify({
-  name:devArgs.length?'Vic3 API [TEST ONLY]':'Victoria 3 Local Economy', id:'vic3_local_economy', version:'0.20.2',
+  name:devArgs.length?'Vic3 API [TEST ONLY]':'Victoria 3 Local Economy', id:'vic3_local_economy', version:'0.21.1',
   supported_game_version:'1.15.*', short_description:'Single player local market snapshots',
   tags:[],relationships:[],game_custom_data:{multiplayer_synchronized:true}
 },null,2))
@@ -150,6 +150,26 @@ vle_turn.1 = {
   }
 }`)
 mod('common/on_actions/vle_actions.txt',`
+on_character_death = { on_actions = { vle_character_death } }
+vle_character_death = {
+  trigger = {
+    exists = owner
+    owner = { is_player = yes }
+    OR = {
+      is_ruler_of_own_country = yes
+      is_heir_of_own_country = yes
+      is_interest_group_leader = yes
+      is_commander = yes
+      has_role_of_type = agitator
+    }
+  }
+  effect = {
+    save_scope_as = vle_deceased
+    owner = {
+      debug_log = "VLEDEATH;[THIS.GetCountry.GetTagName];[TimeKeeper.GetCurrentDate.GetString];[SCOPE.sCharacter('vle_deceased').GetTooltipTag];[SCOPE.sCharacter('vle_deceased').GetFullNameNoFormatting];!"
+    }
+  }
+}
 on_game_started_after_lobby = { on_actions = { vle_open } }
 vle_open = {
   effect = {
@@ -254,10 +274,11 @@ function loadSample(){
 }
 for(const lang of ['simp_chinese','english'])mod('localization/'+lang+'/vle_sample_l_'+lang+'.yml',
   'l_'+lang+':\n vle_sample.1.t: "外部命令测试"\n vle_sample.1.d: "等待外部选择，两个选项仅写日志。"\n vle_sample.1.f: "本地接口测试"\n vle_sample.1.a: "记录甲"\n vle_sample.1.b: "记录乙"')
-events['vle_sample.1']={...events['vle_check.1'],title:'外部命令测试'}
+events['vle_sample.1']={...events['vle_check.1'],title:'外部命令测试',staticWindow:true}
 events['vle_turn.1']={title:'旧版回合报告',options:[{letter:'a',label:'结束计时，返回游戏',hints:[]},{letter:'b',label:'再安排一个月后的报告',hints:[]}]}
 fs.writeFileSync(path.join(here,'events.json'),JSON.stringify(events))
-buildControl(load,mod,Object.keys(events),Object.keys(effectIndex.amendments),lab)
+buildControl(load,mod,Object.keys(events),Object.keys(effectIndex.amendments),lab,
+  new Set(Object.keys(events).filter(id=>events[id].staticWindow)))
 if(lab){
   fs.writeFileSync(labFile,JSON.stringify(lab))
   console.warn('仅限单人测试副本，禁止发布。测试范围',lab.tag,lab.tech)

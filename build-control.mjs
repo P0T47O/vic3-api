@@ -9,7 +9,7 @@ function inject(source,anchor,addition){
   return source.replace(anchor,()=>anchor+'\n'+addition)
 }
 
-export function buildControl(load,mod,events=[],amendments=[],lab=null){
+export function buildControl(load,mod,events=[],amendments=[],lab=null,holdable=new Set()){
   wireState.i=0
   for(const [channel,file] of Object.entries(channels))mod(file,packet(channel,'idle'))
   const profile=load('input_profile/default.profile')
@@ -128,7 +128,7 @@ ${Array.from({length:8},()=> '  debug_log = "VLE-FLUSH '+'.'.repeat(464)+'"').jo
 vle_ev_${id} = {
   scope = country
   saved_scopes = { vle_mode vle_count vle_days vle_toggle }
-  is_valid = { is_player = yes OR = { scope:vle_mode < 3 scope:vle_mode = 9 AND = { scope:vle_mode < 9 has_variable = vle_armed var:vle_armed = ${i+1} } AND = { scope:vle_mode = 10 has_variable = vle_holding has_variable = vle_margin has_variable = vle_hold_${i+1} var:vle_hold_${i+1} = var:vle_generation scope:vle_days > var:vle_margin } } }
+  is_valid = { is_player = yes OR = { scope:vle_mode < 3 AND = { scope:vle_mode < 9 has_variable = vle_armed var:vle_armed = ${i+1} } ${holdable.has(id)?`scope:vle_mode = 9 AND = { scope:vle_mode = 10 has_variable = vle_holding has_variable = vle_margin has_variable = vle_hold_${i+1} var:vle_hold_${i+1} = var:vle_generation scope:vle_days > var:vle_margin }`:''} } }
   effect = { vle_note = { ID = ${id} INDEX = ${i+1} } }
 }`).join('\n'))
   mod('common/scripted_effects/vle_note.txt',`
@@ -161,7 +161,7 @@ vle_note = {
   const pending=script('ops_arm_clock','IsValid')
   const windowControls=`  state = {
     name = vle_allow_hold
-    trigger_when = "[And(${active},And(EqualTo_string(Localize('vle_command'),'hold'),And(EqualTo_string(GetPlayer.GetTagName,Localize('vle_actor')),EqualTo_string(Event.GetKey,Localize('vle_event_id')))))]"
+    trigger_when = "[And(${active},And(EqualTo_string(Localize('vle_command'),'hold'),And(EqualTo_string(GetPlayer.GetTagName,Localize('vle_actor')),And(EqualTo_string(Event.GetKey,Localize('vle_event_id')),${ev(9,'IsValid')}))))]"
     on_start = "[${ev(9)}]"
   }
   state = {

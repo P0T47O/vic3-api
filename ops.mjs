@@ -7,6 +7,7 @@ const data=JSON.parse(fs.readFileSync(new URL('./domains.json',import.meta.url))
 import {playOps,plays} from './plays.mjs'
 import {transfer} from './transfer.mjs'
 import {nationalOps,national} from './nation.mjs'
+import {people,personOps} from './people.mjs'
 import {straits} from './straits.mjs'
 import {overseasOps,overseas} from './overseas.mjs'
 import {standDown} from './stand-down.mjs'
@@ -21,7 +22,7 @@ import {numeric as nativeNumber} from './diplomacy.mjs'
 import {attachTooltips,cleanText as nativeText} from './event-tooltip.mjs'
 import {reserveLevel} from './treasury.mjs'
 let events
-export const supported=[...nationalOps,'transfer','straits','straitSet',...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','bankruptcy','budget','tax','wage','options','select']
+export const supported=[...personOps,...nationalOps,'transfer','straits','straitSet',...companyOps,...propertyOps,...overseasOps,'standDown',...drillOps,...playOps,...combatOps,...policyOps,...extraOps,...civicOps,'subsidize','privateQueue','downsize','overview','withdraw','list','states','site','expand','queue','top','bottom','drop','tech','research','enqueue','dequeue','law','bill','enact','bankruptcy','budget','tax','wage','options','select']
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const plain=s=>s.replace(/\x15(?:!|[^\s\x15]+\s?)/g,'').trim()
 const lawByName=(name,group)=>{
@@ -30,7 +31,7 @@ const lawByName=(name,group)=>{
 }
 const one=rows=>{check(rows.length===1,'回执数量异常，停止操作');return rows[0]}
 const int=(v,max)=>{
-  check(/^[1-9]\d?$/.test(String(v))&&Number(v)<=max,'请输入 1 到 '+max+' 的整数')
+  check(/^[1-9]\d{0,2}$/.test(String(v))&&Number(v)<=max,'请输入 1 到 '+max+' 的整数')
   return Number(v)
 }
 export function resolve(type,arg){
@@ -145,6 +146,7 @@ export async function runOps(op,args,exchange){
     check(result==='once','未收到唯一执行回执，请先复核，勿重复操作')
   }
   if(nationalOps.includes(op))return national(op,args,{read,once,countries:data.country})
+  if(personOps.includes(op))return people(op,args,{read,once})
   if(op==='transfer')return transfer(args,{read,once,roster:()=>runOps('formationStatus',[],exchange),
     theater:()=>runOps('theater',[],exchange)})
   if(op==='straits'||op==='straitSet')return straits(op,args,{read,once})
@@ -202,7 +204,7 @@ export async function runOps(op,args,exchange){
     return {items,groups:[...counts.values()]}
   }
   if(['top','bottom','drop'].includes(op)){
-    const index=int(a,16),before=await queue(),item=before[index-1]
+    const index=int(a,256),before=await queue(),item=before[index-1]
     check(item,'该队列位置不存在')
     if((op==='top'&&index===1)||(op==='bottom'&&index===before.length))return {changed:false,item}
     check(item.position===index||!before.some(x=>same(x,item)&&x.index!==index),'重复项目需要新版位置回执')
